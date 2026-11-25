@@ -6783,5 +6783,17 @@ export const en = {
   // ---- The demo club (demo.ts): the server's words ----
   "error.demo_closed": "Not in the demo. In your own club's {product} this works for real; here nothing reaches anyone or costs anything.",
   // ---- The demo club: the apps' words (the bar, the role pickers) ----
+  "ui.demo_bar": "This is a demo of {product}: the people are made up, and nothing is sent or charged. It all resets every night at {time}.",
+  "ui.demo_get": "Get {product} for your club",
+  "ui.demo_try_staff": "Try {product} as",
+  "ui.demo_role_owner_help": "Runs the club: the day, the money, the settings.",
+  "ui.demo_role_desk_help": "At the desk: bookings, check-ins and payments.",
+  "ui.demo_role_coach_help": "Lessons, clinics and students.",
+  "ui.demo_shared": "Everyone who picks a role here shares one club: what one visitor changes, the next one sees until the nightly reset.",
+  "ui.demo_try_member": "Try it as a member",
+  "ui.demo_member_help": "Pick a made-up member: each has courts booked this week and a membership.",
+  "ui.demo_email_below": "Or sign in by email, for whoever runs this server:",
+  "ui.demo_signing_in": "Signing in...",
+  "ui.demo_ask_off": "Ask {assistant} is part of hosted {product}, so it's off in the demo. In your own club's {product} it answers questions and makes changes for you, each one shown to you first.",
   // ---- The demo club: the seed's words ----
 } as const;

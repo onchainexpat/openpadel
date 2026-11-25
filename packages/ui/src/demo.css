@@ -1,0 +1,13 @@
+/* The demo's bar and role pickers (Demo.tsx): loaded with them, only on the demo. */
+:root { --demo-bg: #fff4d6; --demo-ink: #4a3a07; --demo-line: #ecd593; }
+@media (prefers-color-scheme: dark) { :root { --demo-bg: #2f2812; --demo-ink: #f3e4b4; --demo-line: #514421; } }
+.demo-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 12px; margin: 0; padding: 6px 16px;
+  font-size: 13px; line-height: 1.35; text-align: center; background: var(--demo-bg); color: var(--demo-ink); border-bottom: 1px solid var(--demo-line); overflow-wrap: anywhere; }
+.demo-bar a { color: inherit; font-weight: 600; white-space: nowrap; }
+.demo-pick { margin: 0 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--line); }
+.demo-pick h2 { font-size: 18px; margin: 0 0 8px; }
+.demo-choices { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.demo-choice { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 12px; margin: 0; }
+.demo-choice .demo-name { color: var(--ink); font-size: 14px; }
+.demo-choice .meta { font-size: 13px; }
+.demo-email { margin: 12px 0 0; }

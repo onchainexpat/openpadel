@@ -34,6 +34,8 @@ export { whyNothingNew } from "./notices.ts";
 export const ProfilePage = lazyPage(() => import("./Profile.tsx").then((m) => m.Profile));
 /** The second step at sign-in, while a session owes it (me.gate): loaded only then. */
 export const TwoFactor = lazyPage(() => import("./TwoFactor.tsx").then((m) => m.TwoFactor));
+/** The demo's bar and role pickers (Demo.tsx): their code and words load only when /club says demo. */
+export { demo } from "./demo_lazy.ts";
 /** Ask openPadel, the hosted assistant (staff app's Ctrl+K, the members' Ask tab): loaded only when it's opened. */
 export const AskChat = lazyPage(() => import("./AskChat.tsx").then((m) => m.AskChat));
 export type { AskStatus } from "./ask_status.ts";

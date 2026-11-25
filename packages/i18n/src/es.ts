@@ -6783,5 +6783,17 @@ export const es: { [K in keyof typeof en]: Message } = {
   // ---- The demo club (demo.ts): the server's words ----
   "error.demo_closed": "No está en la demo. En el {product} de tu club funciona de verdad; aquí nada le llega a nadie ni cuesta nada.",
   // ---- The demo club: the apps' words (the bar, the role pickers) ----
+  "ui.demo_bar": "Esta es una demo de {product}: las personas son inventadas y no se envía ni se cobra nada. Todo vuelve a como estaba cada noche a las {time}.",
+  "ui.demo_get": "Consigue {product} para tu club",
+  "ui.demo_try_staff": "Prueba {product} como",
+  "ui.demo_role_owner_help": "Dirige el club: el día, el dinero, la configuración.",
+  "ui.demo_role_desk_help": "En recepción: reservas, llegadas y pagos.",
+  "ui.demo_role_coach_help": "Clases, clínicas y alumnos.",
+  "ui.demo_shared": "Todos los que eligen un rol aquí comparten un mismo club: lo que cambia una visita, la siguiente lo ve hasta que todo vuelve a empezar en la noche.",
+  "ui.demo_try_member": "Pruébalo como miembro",
+  "ui.demo_member_help": "Elige un miembro inventado: cada uno tiene canchas reservadas esta semana y una membresía.",
+  "ui.demo_email_below": "O entra con tu correo, si eres quien administra este servidor:",
+  "ui.demo_signing_in": "Entrando...",
+  "ui.demo_ask_off": "Pregúntale a {assistant} es parte de {product} en la nube, así que está apagado en la demo. En el {product} de tu club responde preguntas y hace cambios por ti, y cada uno te lo muestra antes.",
   // ---- The demo club: the seed's words ----
 };

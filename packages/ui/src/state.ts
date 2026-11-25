@@ -68,7 +68,10 @@ export type Club = { /** Where a sign-in code emailed goes: "log" with no email 
   /** Kumi's hosted service runs this install: "Runs on Kumi" shows, and staff read Kumi for the product. */
   hosted?: boolean;
   /** The club's own name for its assistant ("Ask Kumi"), or null for the install's (the product's name). */
-  assistant_name?: string | null };
+  assistant_name?: string | null;
+  /** The public demo (OPENPADEL_DEMO=1 on the server): the demo bar and role pickers show (Demo.tsx, loaded only then), with
+   *  the "Get it for your club" link (none when null) and the nightly reset's time on the club's clock ("04:00"). */
+  demo?: boolean; demo_signup_url?: string | null; demo_resets_at?: string };
 
 export const me = signal<Me | null | undefined>(undefined);      // undefined: not loaded yet
 /** Whether to offer a button for a change: a role the club made may not allow it, and a role kept to one location
