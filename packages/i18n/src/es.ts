@@ -6798,11 +6798,11 @@ export const es: { [K in keyof typeof en]: Message } = {
   "ui.demo_role_owner_help": "Dirige el club: el día, el dinero, la configuración.",
   "ui.demo_role_desk_help": "En recepción: reservas, llegadas y pagos.",
   "ui.demo_role_coach_help": "Clases, clínicas y alumnos.",
-  "ui.demo_shared": "Todos los que eligen un rol aquí comparten un mismo club: lo que cambia una visita, la siguiente lo ve hasta que todo vuelve a empezar en la noche.",
+  "ui.demo_shared": "Quienes eligen un rol aquí comparten un mismo club: lo que cambia una visita, la siguiente lo ve hasta que todo vuelve a empezar en la noche.",
   "ui.demo_try_member": "Pruébalo como miembro",
-  "ui.demo_member_help": "Elige un miembro inventado: cada uno tiene canchas reservadas esta semana y una membresía.",
+  "ui.demo_member_help": "Elige a alguien inventado del club: cada persona tiene canchas reservadas esta semana y una membresía.",
   "ui.demo_email_below": "O entra con tu correo, si eres quien administra este servidor:",
   "ui.demo_signing_in": "Entrando...",
-  "ui.demo_ask_off": "Pregúntale a {assistant} es parte de {product} en la nube, así que está apagado en la demo. En el {product} de tu club responde preguntas y hace cambios por ti, y cada uno te lo muestra antes.",
+  "ui.demo_ask_off": "\"Pregúntale a {assistant}\" es parte de {product} en la nube, así que en la demo está apagado. En el {product} de tu club responde preguntas y hace cambios por ti, y siempre te muestra cada cambio antes.",
   // ---- The demo club: the seed's words ----
 };
