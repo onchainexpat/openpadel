@@ -7,6 +7,24 @@ server starts.
 
 openPadel was called Kumi until 7 November 2026; the releases from before then keep the name they had.
 
+## Unreleased
+
+### When updating
+Nothing to do: demo mode is off unless the settings file turns it on (`OPENPADEL_DEMO=1`), and a club's own server
+never does.
+
+### Added
+- **The demo club for hosted Kumi.** A server with `OPENPADEL_DEMO=1` is a public demo: Kestrel Padel on a busy week
+  (six courts, about 120 made-up members, coaches, clinics, a league, open matches, Playtomic copies on the Schedule and
+  eight weeks of history), built by `openpadel demo seed` through the same actions as any change. The sign-in pages
+  offer "Try Kumi as..." (owner, desk, coach) and "Try it as a member": one click, no code. A slim bar on every screen
+  says it's a demo with made-up people, nothing is sent or charged, and when it resets, with a link to
+  `OPENPADEL_DEMO_SIGNUP_URL`. Everything that could reach someone real, cost money or lock the next visitor out is
+  closed with "Not in the demo" (the vault and services' keys, export, assistants and agents connecting, plugins,
+  webhooks, roles, the people import, sign-up, broadcasts' send, Ask). `openpadel demo reset` rebuilds it every night
+  at 4:00 club time, and after each update on a demo server. It starts only in practice mode, with no live Stripe key,
+  on a database the demo seed built: see `docs/setup/demo.md`.
+
 ## 0.9.3 (2026-12-01)
 
 ### When updating

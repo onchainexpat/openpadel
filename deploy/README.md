@@ -82,6 +82,9 @@ later. `sudo openpadel rollback` and `sudo openpadel releases` use root's own co
   its manifest, and empties it again.
 - If the backup, its offsite copy or the restore test starts failing, the owner and managers are told
   once, by email and in the staff app's alerts; again only after it has worked in between.
+- **A demo server only** (`OPENPADEL_DEMO=1` in the settings file, [docs/setup/demo.md](../docs/setup/demo.md)):
+  `kumi-demo-reset.timer` runs `openpadel demo reset --scheduled` hourly, which rebuilds the demo club at 4:00 on the
+  club's clock; `ship.sh` resets it after each update too. Installed only on a demo server, and taken away from any other.
 
 ```bash
 openpadel backup                                 # tonight's backup now
