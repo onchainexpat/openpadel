@@ -6780,4 +6780,8 @@ export const es: { [K in keyof typeof en]: Message } = {
   "ui.start_ready": "Todo lo que el club necesita está listo. Ya puedes ocultar esto.",
   "ui.start_hide": "Ocultar",
   "ui.start_copy_link": "Copiar el enlace de la app de miembros",
+  // ---- The demo club (demo.ts): the server's words ----
+  "error.demo_closed": "No está en la demo. En el {product} de tu club funciona de verdad; aquí nada le llega a nadie ni cuesta nada.",
+  // ---- The demo club: the apps' words (the bar, the role pickers) ----
+  // ---- The demo club: the seed's words ----
 };

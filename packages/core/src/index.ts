@@ -5,6 +5,7 @@ export * from "./errors.ts";
 export * from "./plain_issues.ts";
 export * from "./permissions.ts";
 export * from "./actions.ts";
+export * from "./demo.ts";
 export * from "./club.ts";
 export * from "./getting_started.ts";
 export * from "./programs.ts";

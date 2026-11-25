@@ -12,13 +12,16 @@ import { checkAgentSpend, checkAssistantSpend } from "./assistant_spend.ts";
 import { uuidv7 } from "./ids.ts";
 import { CHAT_ACTIONS, clubAgentOf, CREDIT_MONEY, decide, DESK_MONEY, holdsRole, roleKeysOf, type Decision } from "./permissions.ts";
 import { readOnlyGate } from "./read_only.ts";
+import { demoGate, demoMode } from "./demo.ts";
 import { hasSecondFactor, secondStepForChanges } from "./second_step.ts";
 
 /** How the person proved who they are: the strong-sign-in rule reads it. */
 /** "two_factor": an emailed code and then an authenticator or recovery code. */
 /** `device_step`: the owner's command line (`openpadel connect`), signed in on a device the owner allowed with a second step
  *  minutes ago (service_routes.ts checks): as strong as the app's passkey or two steps, for the changes that need one. */
-export type AuthMethod = "email_code" | "phone_code" | "passkey" | "two_factor" | "oauth" | "system" | "device_step";
+/** `demo`: one of the demo's own people, picked on the sign-in page with the demo on (demo.ts): the second step is waived
+ *  for them only, and only while the demo is on. */
+export type AuthMethod = "email_code" | "phone_code" | "passkey" | "two_factor" | "oauth" | "system" | "device_step" | "demo";
 export interface Actor { personId: string | null; agentId?: string | null; via: string; lang: Lang; auth?: AuthMethod; /** The assistant connection acting (the MCP door), whose weekly cap applies. */ grantId?: string | null;
   /** That connection is held to a member's reach until it's allowed again (assistant_reach.ts). */ memberOnly?: boolean }
 export type UndoKind = "reversible" | "compensating" | "none";
@@ -350,6 +353,7 @@ const how = (def: ActionDef<any>, actor: Actor) => ({ assistant: actor.auth === 
 async function requireStrongAuth(db: Db | Trx, def: ActionDef<any>, actor: Actor, input: unknown): Promise<void> {
   if (actor.auth === "oauth" && appOnly(def, input)) throw new KumiError("error.assistant_in_app", {}, 403);
   if (!def.strongAuth || !actor.personId || actor.auth === "passkey" || actor.auth === "two_factor" || actor.auth === "system" || actor.auth === "device_step") return;
+  if (actor.auth === "demo" && demoMode()) return;   // a demo pick (demo.ts): the second step is waived in the demo only
   // Any other way in (an emailed or texted code, anything new) is one step.
   if (!(await secondStepForChanges(db, actor.personId))) return;
   throw new KumiError((await hasSecondFactor(db, actor.personId)) ? "error.need_passkey" : "error.second_step_to_change", {}, 403);
@@ -462,10 +466,11 @@ export async function plan(db: Db, name: string, raw: unknown, actor: Actor, opt
   const def = getAction(name);
   if (def.internal && !opts.internal) throw new KumiError("error.unknown_action", {}, 404);
   await readOnlyGate(db, name);   // a club its host has made read-only (read_only.ts)
+  demoGate(name, { system: !actor.personId && !actor.agentId });   // closed in the demo, whoever asks (demo.ts)
   await requireStrongAuth(db, def, actor, raw);
   const input = validate(def, raw);
   const judged = await judgedAs(db, def, input);
-  if (judged) await requireStrongAuth(db, judged.def, actor, judged.input);
+  if (judged) { demoGate(judged.def.name, { system: !actor.personId && !actor.agentId }); await requireStrongAuth(db, judged.def, actor, judged.input); }
   // Undoing the owner's own setting for how staff sign in (club.ts) is the owner's too, never something to ask for.
   if (judged?.def.name === "club.update" && (judged.input as Record<string, unknown> | null)?.second_step_sign_in !== undefined && actor.personId
     && !(await holdsRole(db, actor, ["owner"]))) throw new KumiError("error.owner_only_setting", { field: both("field.second_step_sign_in") }, 403);
@@ -565,6 +570,7 @@ export async function apply(db: Db, runId: string, actor: Actor, opts: { idempot
         if (yeses.length < run.yeses_needed) return { yes_waiting: { yeses: yeses.length, needed: run.yeses_needed } } satisfies YesWaiting;
       }
       await readOnlyGate(trx, run.action);   // a preview made before the club went read-only
+      demoGate(run.action, { system: Boolean(opts.system) || (!actor.personId && !actor.agentId) });   // or before the demo started
       if (!approving && !opts.system) await requireStrongAuth(trx, def, actor, run.input);
       if (opts.system && !def.system) throw new KumiError("error.forbidden_reason", { reason: both("reason.no_role") }, 403);
       if (!approving && !opts.system) {   // permissions may have changed since the preview, and whose it is (owners)

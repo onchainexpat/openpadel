@@ -6780,4 +6780,8 @@ export const en = {
   "ui.start_ready": "Everything the club needs is done. You can put this away.",
   "ui.start_hide": "Put away",
   "ui.start_copy_link": "Copy the members' app link",
+  // ---- The demo club (demo.ts): the server's words ----
+  "error.demo_closed": "Not in the demo. In your own club's {product} this works for real; here nothing reaches anyone or costs anything.",
+  // ---- The demo club: the apps' words (the bar, the role pickers) ----
+  // ---- The demo club: the seed's words ----
 } as const;
