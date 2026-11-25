@@ -9,15 +9,16 @@ import { defineAction, runAsSystem } from "./actions.ts";
 import type { Db } from "./db.ts";
 import { uuidv7 } from "./ids.ts";
 
-export type OpsJob = "backup" | "offsite" | "restore_test" | "pitr" | "pitr_test" | "texts" | "answers" | "texting_number" | "jobs" | "weekly_courts" | "restore_erase" | "restore_money" | "restore_unchecked" | "restore_disputed";
+export type OpsJob = "backup" | "offsite" | "restore_test" | "pitr" | "pitr_test" | "texts" | "answers" | "texting_number" | "jobs" | "weekly_courts" | "restore_erase" | "restore_money" | "restore_unchecked" | "restore_disputed" | "demo_reset";
 /** The scheduled jobs (backups); the rest are watched. */
 export const OPS_JOBS: OpsJob[] = ["backup", "offsite", "restore_test", "pitr", "pitr_test"];
 /** "restore_erase": accounts deleted again after a restore left something for a person to do (the last owner's role
  *  kept, money to give back at the desk): said once each time, nothing to clear. "restore_unchecked": a restore's look at
  *  the payment provider was cut short (payments_after_restore.ts): said once, until someone marks it handled.
  *  "restore_disputed": a card payment found after a restore and kept is disputed at the provider: said once each, likewise. "jobs": the server's 30-second jobs (apps/server/src/jobs.ts), one of which keeps failing. "weekly_courts": members'
- *  weekly courts (booking_series.ts), some of which keep failing while the job itself runs. */
-const ALL_JOBS = ["backup", "offsite", "restore_test", "pitr", "pitr_test", "texts", "answers", "texting_number", "jobs", "weekly_courts", "restore_erase", "restore_money", "restore_unchecked", "restore_disputed"] as const;
+ *  weekly courts (booking_series.ts), some of which keep failing while the job itself runs. "demo_reset": the demo club's
+ *  nightly rebuild (apps/server/src/demo_reset.ts), on a demo server only. */
+const ALL_JOBS = ["backup", "offsite", "restore_test", "pitr", "pitr_test", "texts", "answers", "texting_number", "jobs", "weekly_courts", "restore_erase", "restore_money", "restore_unchecked", "restore_disputed", "demo_reset"] as const;
 /** What a restore left for a person to look at: nothing failed, so their alert says "after a restore", with what to do,
  *  not "failed" and kumi doctor (messages.ts, kind ops_restore_staff). */
 export const RESTORE_JOBS: readonly OpsJob[] = ["restore_erase", "restore_money", "restore_unchecked", "restore_disputed"];

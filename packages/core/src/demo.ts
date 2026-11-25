@@ -31,8 +31,8 @@ export const demoAsked = (env: Env = process.env): boolean => setting("DEMO", en
 export const DEMO_CLOSED = new Set([
   // The vault and every service's keys (Connectors' Set up, Change, Remove; `openpadel connect --set`).
   "vault.add", "vault.remove", "vault.replace", "vault.service_set", "vault.service_remove",
-  // Export and restore: the club's download of everything, a person's own download, the database copy.
-  "club.export", "privacy.export", "database.dump",
+  // Export and restore: the club's download of everything, and a person's own download.
+  "club.export", "privacy.export",
   // Club agents and their keys; plugins installed or given keys; webhooks out.
   "agent.create", "agent.new_token", "agent.update", "agent.revoke",
   "plugin.install", "plugin.configure", "plugin.secret_keep", "plugin.update", "plugin.remove", "plugin.resume", "plugin.pause",
@@ -92,6 +92,10 @@ export function demoStartProblems(o: { env: Env; vault: Env; marked: boolean }):
   if (!o.marked) return "OPENPADEL_DEMO=1 needs a demo club's database, and this one isn't (run `openpadel demo seed` on an empty database first)";
   return null;
 }
+
+/** The nightly reset, on the club's clock (deploy/kumi-demo-reset.timer runs `openpadel demo reset --scheduled` hourly,
+ *  which resets in this hour only). */
+export const DEMO_RESET_AT = "04:00";
 
 // ---- Demo sign-in: sessions ----
 /** Demo sessions last two hours, at most this many at once (the oldest then signs out). */

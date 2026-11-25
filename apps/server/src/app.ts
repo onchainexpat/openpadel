@@ -15,7 +15,7 @@ import { sql } from "kysely";
 import { toJSONSchema } from "zod/v4/core";
 import { pickLang, isLang, formerMember, t, FORMER_MEMBER, isHosted, setAssistantName, type Lang } from "@kumi/i18n";
 import { comingFrom } from "@kumi/i18n/presets";
-import { welcomeDue, greetDue, greeted, connectionReach, anyPhone, promosOn, unsubscribePush, actions, apply, plainIssues, nameInput, personEmailProblem, approve, isYesWaiting, decline, plan, decide, kidOf, KumiError, leavingOn, payKidRun, needsTwoFactor, hasSecondFactor, customAreas, customCan, rolesCan, readAreas, staffReach, textablePhone, activeSupport, logSupportRead, runAsSystem, supportUnderWay, SUPPORT_CLOSED_PATHS, serviceEnv, type Actor, type Db, type Texter } from "@kumi/core";
+import { demoMode, isDemoPerson, notInDemo, DEMO_RESET_AT, welcomeDue, greetDue, greeted, connectionReach, anyPhone, promosOn, unsubscribePush, actions, apply, plainIssues, nameInput, personEmailProblem, approve, isYesWaiting, decline, plan, decide, kidOf, KumiError, leavingOn, payKidRun, needsTwoFactor, hasSecondFactor, customAreas, customCan, rolesCan, readAreas, staffReach, textablePhone, activeSupport, logSupportRead, runAsSystem, supportUnderWay, SUPPORT_CLOSED_PATHS, serviceEnv, type Actor, type Db, type Texter } from "@kumi/core";
 import { BotCheck } from "./bot.ts";
 import { secondStepTries, twoFactorRoutes } from "./two_factor.ts";
 import { completeSignUp, emailUndoTarget, LINK_MINUTES, phoneSignInOn, signInLinkTarget, useSignInLink, sessionPerson, signOut, startEmailAdd, startEmailSignIn, startPhoneSignIn, undoEmailChange, verifyEmailAdd, verifyEmailCode, verifyPhoneCode } from "./auth.ts";
@@ -42,6 +42,7 @@ import { textRoutes } from "./texts.ts";
 import { emailEventRoutes } from "./email_events.ts";
 import { receiptRoutes } from "./receipts.ts";
 import { startFromChecks } from "./getting_started.ts";
+import { demoClosedPath, demoRoutes } from "./demo.ts";
 import type { Mailer } from "./mailer.ts";
 
 /** The changes a staff screen offers a button for, which /me reports for people with only the club's own roles. */
@@ -86,9 +87,12 @@ export interface AppDeps { clientIp?: (c: Context<any>) => string | null; db: Db
   /** Ask openPadel's model, or what gives it as the settings are now. */
   assistant?: ModelClient | null | (() => ModelClient | null)
   /** Where the plugin catalog's index is (OPENPADEL_PLUGIN_CATALOG_URL): an address or a file; the bundled sample without one. */
-  pluginCatalogUrl?: string | null }
+  pluginCatalogUrl?: string | null
+  /** The demo (OPENPADEL_DEMO=1, demo.ts; core's demoMode() says whether it's on): where its "Get Kumi for your club" goes
+   *  (OPENPADEL_DEMO_SIGNUP_URL; no link without one). */
+  demoSignupUrl?: string | null }
 /** gate: this session still owes its second step ("verify"), or there's none set up yet ("setup"). */
-type Me = { id: string; display_name: string; locale: string; method: "email_code" | "phone_code" | "passkey" | "two_factor"; created_at: Date; token_hash: string; gate: "setup" | "verify" | null;
+type Me = { id: string; display_name: string; locale: string; method: "email_code" | "phone_code" | "passkey" | "two_factor" | "demo"; created_at: Date; token_hash: string; gate: "setup" | "verify" | null;
   /** Started by a sign-in link (auth.ts): it owes a second step whatever the club's rules say. */ owed?: boolean } | null;
 type Env = { Variables: { me: Me; lang: Lang } };
 const EmailStart = z.object({ email: z.email() });
@@ -134,6 +138,13 @@ export function makeApp(deps: AppDeps) {
     }
     await next();
   });
+  // The demo (demo.ts): what's closed there is refused before any route, the demo owner too; and no demo page is indexed.
+  app.use("*", async (c, next) => {
+    if (!demoMode()) return next();
+    if (demoClosedPath(c.req.method, c.req.path)) throw notInDemo();
+    await next();
+    c.header("x-robots-tag", "noindex");
+  });
   // How often one address can try to sign in, join or guess a code.
   const ipOf = deps.clientIp ?? clientIp;
   const secondStep = secondStepTries();   // wrong authenticator codes per person, in the apps and the assistant's sign-in alike
@@ -164,7 +175,10 @@ export function makeApp(deps: AppDeps) {
     // A session still under the old name moves to the new one, so nobody is signed out by the update.
     if (s && brought.legacy) setSession(c, brought.token!, cookieMode);
     let me: Me = null;
-    if (s) {
+    // A demo pick's session (demo.ts) counts only while the demo is on, and only for the demo's own people.
+    if (s && s.method === "demo" && !(demoMode() && await isDemoPerson(db, s.id))) { /* signed out */ }
+    else if (s && s.method === "demo") me = { id: s.id, display_name: s.display_name, locale: s.locale, method: "demo", created_at: s.created_at, token_hash: s.token_hash, gate: null };
+    else if (s) {
       // A passkey is both steps; an emailed or texted code then an authenticator or recovery code is too.
       const method = s.method === "passkey" ? "passkey" : s.second_factor ? "two_factor" : s.method === "phone_code" ? "phone_code" : "email_code";
       let gate: "setup" | "verify" | null = null;
@@ -249,7 +263,7 @@ export function makeApp(deps: AppDeps) {
     return parsed.data;
   };
 
-  app.get("/health", (c) => c.json({ ok: true, version: VERSION, revision: REVISION }));
+  app.get("/health", (c) => c.json({ ok: true, version: VERSION, revision: REVISION, ...(demoMode() ? { demo: true } : {}) }));
   // The fuller picture (backups, outbox, disk): from the server itself, or for an owner or manager (health.ts).
   app.get("/health/deep", async (c) => {
     await mayReadDeepHealth(db, c, c.get("me")?.id ?? null);
@@ -290,7 +304,9 @@ export function makeApp(deps: AppDeps) {
     const v = brandTag(club.name, club.brand_colour, logo_id && `${logo_id}:${logo_for ?? ""}`);
     const logo = logo_id ? `/manifest/icon-192.png?v=${v}` : null, mark = `/manifest/mark.png?v=${v}`;
     return c.json({ ...shown, logo, mark, coming_from: comingFrom(club.coming_from), read_only: Boolean(read_only_since), moved: Boolean(moved_at), moved_to: moved_at ? moved_to : null, memberships: Boolean(plan), lessons: Boolean(coach), competitions: Boolean(competing), passes: Boolean(passes), promos, phone_sign_in: phoneSignInOn(deps.texts?.texter ?? null), drafts: translatorOn(),
-      member_url: deps.memberUrl ?? memberUrl(publicUrl, {}), hosted: isHosted(), mail: reach() ?? "sent" });
+      member_url: deps.memberUrl ?? memberUrl(publicUrl, {}), hosted: isHosted(), mail: reach() ?? "sent",
+      // The demo (demo.ts): the bar's link and the nightly reset's time on the club's clock (deploy/kumi-demo-reset.timer).
+      ...(demoMode() ? { demo: true, demo_signup_url: deps.demoSignupUrl ?? null, demo_resets_at: DEMO_RESET_AT } : {}) });
   });
 
   // ---- The MCP door: OAuth, then tools generated from the registry ----
@@ -357,6 +373,8 @@ export function makeApp(deps: AppDeps) {
   // Ask openPadel, the hosted assistant: the same door, opened in-process for the person signed in (assistant.ts).
   app.route("/", assistantRoutes({ db, now, get model() { return typeof deps.assistant === "function" ? deps.assistant() : deps.assistant ?? null; }, me: (c) => c.get("me"), lang: (c) => c.get("lang"), reads: doorReads }));
 
+  // ---- The demo's role pickers: one click signs in as one of its own people (demo.ts) ----
+  app.route("/", demoRoutes({ db, now, ip: ipOf, signIn: (c, token) => setSession(c, token, cookieMode) }));
   // ---- Sign in by an emailed code ----
   app.post("/auth/email/start", async (c) => {
     const { email } = await body(c, EmailStart);

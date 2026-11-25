@@ -529,6 +529,42 @@ sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'kumi_rest
 systemctl daemon-reload
 systemctl enable kumi-backup.timer kumi-restore-test.timer
 systemctl restart kumi-backup.timer kumi-restore-test.timer   # a changed schedule takes effect now
+# The demo club (docs/setup/demo.md): its nightly reset at 4:00 on the club's clock (the timer ticks hourly and
+# `--scheduled` resets only when it's due), on a server whose settings file turns the demo on (OPENPADEL_DEMO=1) and on
+# no other: without that line the timer is taken away.
+if grep -qE '^(OPENPADEL|KUMI)_DEMO=1[[:space:]]*$' /etc/kumi/kumi.env; then
+cat > /etc/systemd/system/kumi-demo-reset.service <<'UNIT'
+[Unit]
+Description=Kumi demo club reset (a demo server only)
+After=postgresql.service
+[Service]
+Type=oneshot
+User=kumi
+WorkingDirectory=/opt/kumi/app
+EnvironmentFile=/etc/kumi/kumi.env
+ExecStart=/usr/local/bin/node apps/server/src/cli.ts demo reset --scheduled
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+UNIT
+cat > /etc/systemd/system/kumi-demo-reset.timer <<'UNIT'
+[Unit]
+Description=Kumi demo club reset, nightly at 4:00 club time (checked hourly)
+[Timer]
+OnCalendar=*-*-* *:02:00
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable kumi-demo-reset.timer
+systemctl restart kumi-demo-reset.timer
+elif [ -f /etc/systemd/system/kumi-demo-reset.timer ] || [ -f /etc/systemd/system/kumi-demo-reset.service ]; then
+  systemctl disable --now kumi-demo-reset.timer 2>/dev/null || true
+  rm -f /etc/systemd/system/kumi-demo-reset.timer /etc/systemd/system/kumi-demo-reset.service
+  systemctl daemon-reload
+fi
 # Point-in-time backups (pitr.ts), once Postgres archives its log (server-setup.sh turns that on): the base backup
 # when it's due, checked hourly (3:37 on the club's clock), and the monthly test (the 1st at 5:17), as the postgres
 # user, whose archive it is. They read and write the club's database as the kumi role, never as Postgres's superuser:
@@ -627,6 +663,15 @@ fi
   install -D -m 755 -o root -g root "${BASH_SOURCE[0]}" /usr/local/lib/kumi/release.sh
 }
 
+# A demo server (OPENPADEL_DEMO=1 in the settings, docs/setup/demo.md): each release is checked against the known club,
+# rebuilt for today once it's running. A reset that fails says so and leaves the release in place (doctor shows it).
+demo_reset() {
+  grep -qE '^(OPENPADEL|KUMI)_DEMO=1[[:space:]]*$' "$ENV_FILE" || return 0
+  say "a demo server: rebuilding the demo club for today"
+  (cd "$ROOT/app" && $AS sh -c 'set -a; . "$1"; set +a; exec node apps/server/src/cli.ts demo reset' sh "$ENV_FILE") \
+    || echo "kumi: the demo reset after the update failed (see above); run sudo kumi demo reset" >&2
+}
+
 update() {
   local tarball=${1:?usage: release.sh update <release.tar> [revision]} new=${2:-}
   [ -f "$tarball" ] || die "no file $tarball"
@@ -673,6 +718,7 @@ update() {
   switch_to "$new"
   if $RESTART && check "$new" && caddy_use "$caddy"; then
     install_system_files
+    demo_reset
     tidy
     say "now running $new (was $old). If something's wrong: sudo kumi rollback --yes"
     return 0

@@ -14,7 +14,7 @@ import { answererFromEnv, answerModels } from "./answerer.ts";
 import { modelFromEnv } from "./assistant.ts";
 import { setTranslator, translatorFromEnv } from "./translate.ts";
 import { describeListen, listen, listenFrom, type Listen } from "./listen.ts";
-import { setting } from "@kumi/core";
+import { setting, demoAsked, demoMark, demoMode, demoResetting, demoStartProblems, setDemoMode } from "@kumi/core";
 
 // The server's key for the secrets it keeps (authenticators, the push key, the vault: sealed.ts). Production
 // refuses to start without one; elsewhere secrets are kept as they are, and it says so.
@@ -42,6 +42,15 @@ if (!setting("RESEND_API_KEY", svc) && production && setting("PRACTICE") !== "1"
 }
 const applied = await migrate(db);
 if (applied.length) console.log(`migrations applied: ${applied.join(", ")}`);
+// The demo club (OPENPADEL_DEMO=1 in the settings file, docs/setup/demo.md): only in practice mode, with no live Stripe
+// key anywhere, on a database the demo seed built. Any of those missing, it doesn't start, and says which.
+if (demoAsked()) {
+  const problem = demoStartProblems({ env: process.env, vault: svc, marked: Boolean(await demoMark(db)) });
+  if (problem) { console.error(problem); process.exit(1); }
+  setDemoMode(true);
+  console.log("demo: on (the demo club: nothing is sent, charged or connected; `openpadel demo reset` rebuilds it nightly)");
+}
+const demo = demoMode();
 const newTopics = await registerMessageTopics(db);   // before any event is handled: see message_topic
 if (newTopics.length) console.log(`messages: now telling people about ${newTopics.join(", ")}`);
 // Seal what isn't sealed yet (a server from before the key) and move what's under the previous key to this one.
@@ -75,7 +84,8 @@ let stripe: StripeProvider | null = null, stripeKey: string | undefined;
 const stripeConfig: { publishableKey?: string; webhookSecret?: string } = {};
 const useStripe = (e: Record<string, string | undefined>, starting: boolean) => {
   stripeConfig.publishableKey = setting("STRIPE_PUBLISHABLE_KEY", e); stripeConfig.webhookSecret = setting("STRIPE_WEBHOOK_SECRET", e);
-  const key = setting("STRIPE_SECRET_KEY", e)?.trim() || undefined;
+  // The demo takes no card payment at all, test or live: always the stand-in.
+  const key = demo ? undefined : setting("STRIPE_SECRET_KEY", e)?.trim() || undefined;
   if (key === stripeKey) return;
   if (!key) { stripeKey = undefined; stripe = null; setPaymentProvider(new TestProvider()); console.log("payments: no Stripe key now, so the stand-in"); return; }
   const next = new StripeProvider({ secretKey: key, ...(connectMode ? { connect: clubStripeAccount(db) } : {}) });
@@ -113,13 +123,15 @@ const liveMailer = new LiveMailer(async () => {
   const e = await serviceEnv(db), apiKey = setting("RESEND_API_KEY", e)?.trim(), from = setting("MAIL_FROM", e)?.trim();
   return apiKey && from ? { apiKey, from, replyTo: setting("MAIL_REPLY_TO", e) || undefined, testTo: (setting("MAIL_TEST_TO", e) ?? "").split(","), practice: practiceMail } : null;
 }, { log: new MemoryMailer(true), wrap: (m) => new MeteredMailer(m, db) });
-const mailer: Mailer = liveMailer;
-const mailReach = (): "sent" | "log" | "practice" => liveMailer.reach();
+// The demo sends no email at all, not even to the test addresses: each one is only noted in the log.
+const mailer: Mailer = demo ? new MemoryMailer(true) : liveMailer;
+const mailReach = (): "sent" | "log" | "practice" => demo ? "log" : liveMailer.reach();
 {
   const apiKey = setting("RESEND_API_KEY", svc), from = setting("MAIL_FROM", svc);
   if (apiKey && !from) { console.error("OPENPADEL_RESEND_API_KEY needs OPENPADEL_MAIL_FROM, the address on the club's own domain"); process.exit(1); }
   await liveMailer.refresh();
-  if (apiKey) console.log(`email: resend from ${from}${practiceMail ? `, practice: only to ${(setting("MAIL_TEST_TO", svc) ?? "").split(",").filter(Boolean).length} test addresses` : ""}`);
+  if (apiKey && demo) console.log("email: only to the server's log in the demo (the email service isn't used)");
+  else if (apiKey) console.log(`email: resend from ${from}${practiceMail ? `, practice: only to ${(setting("MAIL_TEST_TO", svc) ?? "").split(",").filter(Boolean).length} test addresses` : ""}`);
 }
 // Texts: through the club's own Twilio account when it's set up (twilio.ts). In practice, like email, only the
 // club's test numbers (OPENPADEL_SMS_TEST_TO, comma-separated) get them; the rest are held and logged.
@@ -129,16 +141,19 @@ let twilio: ReturnType<typeof twilioFromEnv> = null;
 try { twilio = twilioFromEnv(svc); } catch (e) { console.error(`texts: ${(e as Error).message}`); process.exit(1); }
 let sending: Texter | null = null;
 const startTexts = (cfg: TwilioConfig) => {
+  // The demo texts nobody, not even the test numbers: texts stay off.
+  if (demo) { console.log("texts: off in the demo"); return; }
   const practice = !production || setting("PRACTICE") === "1", testTo = (setting("SMS_TEST_TO") ?? "").split(",");
   sending = practice ? new PracticeTexter(new TwilioTexter(cfg), testTo) : new TwilioTexter(cfg);
   setTexting(true);
   console.log(`texts: twilio${cfg.messagingServiceSid && !setting("TWILIO_MESSAGING_SERVICE_SID", svc) ? ", from the registered Messaging Service" : ""}${practice ? `, practice: only to ${testTo.filter((n) => n.trim()).length} test numbers` : ""}`);
 };
-let twilioApi = twilio ? new TwilioApi(twilio.accountSid, twilio.authToken) : null;
+// The demo asks Twilio nothing (no registration, no number checks).
+let twilioApi = twilio && !demo ? new TwilioApi(twilio.accountSid, twilio.authToken) : null;
 /** Texts with the Twilio account as the settings have it now: at the start, and again whenever its settings change. */
 const useTwilio = async (cfg: typeof twilio) => {
   twilio = cfg; sending = null; setTexting(false);
-  twilioApi = cfg ? new TwilioApi(cfg.accountSid, cfg.authToken) : null;
+  twilioApi = cfg && !demo ? new TwilioApi(cfg.accountSid, cfg.authToken) : null;
   if (!cfg) return;
   const registered = hasSender(cfg) ? null : await registeredSender(db);
   if (hasSender(cfg)) startTexts(cfg);
@@ -162,11 +177,12 @@ const useAi = (e: Record<string, string | undefined>) => {
   const keys = `${setting("TYPESAFE_API_KEY", e)?.trim() ?? ""}\n${setting("ANTHROPIC_API_KEY", e)?.trim() ?? ""}`;
   if (keys === aiKeys) return;
   aiKeys = keys;
-  const answerer = answererFromEnv(e, undefined, (u) => countAi(db, "ai_decisions", u.model, u.tokens));
+  // The demo uses no AI model (each answer costs money per visitor): questions go to the staff, and Ask is off.
+  const answerer = demo ? null : answererFromEnv(e, undefined, (u) => countAi(db, "ai_decisions", u.model, u.tokens));
   setAnswerer(answerer ?? staffOnly);
   if (answerer) console.log(`ask the club: answered by ${answerer.name}`);
-  setTranslator(translatorFromEnv(e));
-  assistant = modelFromEnv(e);
+  setTranslator(demo ? null : translatorFromEnv(e));
+  assistant = demo ? null : modelFromEnv(e);
   if (assistant) console.log("ask openpadel: on (Claude Sonnet for staff, Claude Haiku for members)");
 };
 useAi(svc);
@@ -179,7 +195,7 @@ const legacySessionCookie = setting("LEGACY_SESSION_COOKIE") !== "0";
 // What reads a service's setting at a request reads it as it is now (useStripe and the rest keep these up to date).
 const emailEvents = { secret: setting("RESEND_WEBHOOK_SECRET", svc) || null, from: setting("MAIL_FROM", svc) || null };
 const texts = { texter, get authToken() { return twilio?.authToken ?? null; } };
-const server = await listen(makeApp({ assistant: () => assistant, db, mailer, mailReach, publicUrl, memberUrl: membersUrl, secureCookies: production, legacySessionCookie, production, stripe: stripeConfig, botCheck, pluginCatalogUrl: setting("PLUGIN_CATALOG_URL") || null, databaseUrl: process.env.DATABASE_URL ?? "postgres://postgres@127.0.0.1:55432/kumi",
+const server = await listen(makeApp({ assistant: () => assistant, db, mailer, mailReach, publicUrl, memberUrl: membersUrl, secureCookies: production, legacySessionCookie, production, stripe: stripeConfig, botCheck, pluginCatalogUrl: setting("PLUGIN_CATALOG_URL") || null, demoSignupUrl: setting("DEMO_SIGNUP_URL")?.trim() || null, databaseUrl: process.env.DATABASE_URL ?? "postgres://postgres@127.0.0.1:55432/kumi",
   emailEvents, texts }).fetch, listenAt);
 // With OPENPADEL_PLUGIN_CATALOG_URL unset, a production server reads openPadel's own catalog online (the bundled sample offline).
 if (production) setPluginIo({ ownCatalogOnline: true });
@@ -227,7 +243,8 @@ const jobSteps: JobStep[] = [
     // A club news email's unsubscribe link: a page on this server, no sign-in (broadcasts.ts), at the members' address.
     const mail = await sendEmails(db, mailer, new Date(), 50, { unsubscribeUrl: (token) => `${membersUrl}/unsubscribe/${token}` });
     // Push services want a contact for whoever sends: the club's address on the web, or the owner's email.
-    const push = await sendPushes(db, { subject: pushContact });
+    // The demo reaches no real device: nothing is pushed.
+    const push = demo ? { sent: 0, dropped: 0, failed: 0 } : await sendPushes(db, { subject: pushContact });
     if (push.sent || push.failed) console.log(`push: ${push.sent} sent, ${push.dropped} dropped, ${push.failed} to retry`);
     if (mail.sent || mail.dropped || mail.failed) console.log(`email: ${mail.sent} sent, ${mail.dropped} dropped, ${mail.failed} to retry`);
   }],
@@ -241,6 +258,7 @@ const jobSteps: JobStep[] = [
   ["whatsapp", async () => {
     // WhatsApp messages due, handed to the club's WhatsApp plugin (whatsapp.ts) as deliveries on its webhook: the
     // webhooks job below sends them.
+    if (demo) return;   // the demo sends nothing out
     const wa = await sendWhatsApp(db, { memberUrl: membersUrl });
     if (wa.handed || wa.dropped) console.log(`whatsapp: ${wa.handed} handed to the plugin, ${wa.dropped} dropped`);
   }],
@@ -336,12 +354,14 @@ const jobSteps: JobStep[] = [
   }],
   ["webhooks", async () => {
     // The club's signed webhooks (webhooks.ts): events copied from the outbox for each address that wants them, then sent.
+    if (demo) return;   // the demo posts to no address outside it
     const q = await fanOutWebhooks(db);
     const w = await sendWebhooks(db, postWebhook);
     if (q.queued || w.sent || w.failed) console.log(`webhooks: ${q.queued} queued, ${w.sent} sent, ${w.failed} to retry${w.paused ? `, ${w.paused} addresses paused (the owner told)` : ""}`);
   }],
   ["plugins", async () => {
     // Remote plugins' registrations that haven't arrived yet, tried again (plugins.ts): signed, with their tokens.
+    if (demo) return;
     const r = await deliverRegistrations(db);
     if (r.sent || r.failed) console.log(`plugins: ${r.sent} registered, ${r.failed} to retry`);
   }],
@@ -426,7 +446,8 @@ catch (e) { console.error("payments: couldn't look for found payments on another
 try { const m = await checkMoneyAfterRestore(db); if (m.checked) console.log(`payments after a restore: ${m.found} paid with nothing here (for the staff), ${m.refunds} refunds recorded`); }
 catch (e) { console.error("payments: couldn't check the provider after a restore (tried again at the next start):", (e as Error).message); }
 const jobs = async () => {
-  try { await runJobs(db, jobSteps, jobsState); }
+  // While the demo's reset rebuilds the club (`openpadel demo reset`), the jobs sit the round out.
+  try { if (!(demo && await demoResetting(db))) await runJobs(db, jobSteps, jobsState); }
   catch (e) { console.error("jobs:", (e as Error).message); }
   finally { setTimeout(jobs, 30_000); }
 };
@@ -445,6 +466,7 @@ let ptClient: PlaytomicClient | null = null, ptKeys = "";
 const ptLoop = async () => {
   let wait = 60_000;
   try {
+    if (demo) return;   // the demo reads no Playtomic account (its copies on the Schedule are the seed's)
     const pt = { clientId: setting("PLAYTOMIC_CLIENT_ID", svc), secret: setting("PLAYTOMIC_SECRET", svc), tenantId: setting("PLAYTOMIC_TENANT_ID", svc) };
     const keys = pt.clientId && pt.secret && pt.tenantId ? `${pt.clientId}\n${pt.secret}\n${pt.tenantId}` : "";
     if (keys !== ptKeys) {

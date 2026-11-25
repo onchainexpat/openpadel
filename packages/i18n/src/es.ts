@@ -6782,6 +6782,15 @@ export const es: { [K in keyof typeof en]: Message } = {
   "ui.start_copy_link": "Copiar el enlace de la app de miembros",
   // ---- The demo club (demo.ts): the server's words ----
   "error.demo_closed": "No está en la demo. En el {product} de tu club funciona de verdad; aquí nada le llega a nadie ni cuesta nada.",
+  "ops.job_demo_reset": "el reinicio nocturno del club de la demo",
+  "cli.demo_club_exists": "Esta base de datos ya tiene un club, así que la demo no se carga en ella. La demo solo se carga en una base de datos vacía.",
+  "cli.demo_seeded": "El club de la demo está listo (armado en {seconds} s). Enciende la demo con OPENPADEL_DEMO=1 en el archivo de ajustes y reinicia el servidor.",
+  "cli.demo_reset_failed": "El reinicio de la demo falló dos veces: {error}. La base de datos quedó vacía, con su marca de demo, así que `openpadel demo reset` puede volver a correr.",
+  "cli.demo_reset_refused": "No se reinició: {reason}.",
+  "doctor.demo.on": "Demo: encendida. Este es el club de la demo, con el modo de práctica encendido y sin clave de Stripe en vivo; nada se envía, cobra ni conecta, y se rehízo por última vez {when}.",
+  "doctor.demo.refused": "Demo: OPENPADEL_DEMO=1 está puesto, pero el servidor no arranca como demo: {reason}.",
+  "doctor.demo.reset_failed": "Demo: encendida, pero el último reinicio nocturno falló ({error}). Corre `openpadel demo reset` como root y mira lo que dice.",
+  "doctor.demo.marked_off": "Demo: esta base de datos es la de la demo, pero la demo está apagada (sin OPENPADEL_DEMO=1), así que no se reinicia ni se abre a visitantes.",
   // ---- The demo club: the apps' words (the bar, the role pickers) ----
   "ui.demo_bar": "Esta es una demo de {product}: las personas son inventadas y no se envía ni se cobra nada. Todo vuelve a como estaba cada noche a las {time}.",
   "ui.demo_get": "Consigue {product} para tu club",

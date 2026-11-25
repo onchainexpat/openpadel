@@ -52,11 +52,16 @@
 //                                  in): the owner's way to add it on the server rather than in the app (plugins.ts)
 //   kumi plugin service <plugin> [--apply] [--remove]   a local plugin's own service: its release fetched and checked
 //                                  against its pinned SHA-256, and the systemd unit it runs as (a preview unless --apply)
+//   kumi demo seed                 the demo club, Kestrel Padel on a busy week, into an empty database (docs/setup/demo.md)
+//   kumi demo reset [--scheduled]  the demo club rebuilt for today, everyone signed out: only with OPENPADEL_DEMO=1 and its
+//                                  conditions, on a database the seed built (--scheduled: only when due, 4:00 on the club's clock)
 //   (on a one-server install, as root: kumi update <release.tar>, kumi rollback --yes, kumi releases)
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { both, money, t, pickLang, type Key, type Lang, type Text, formatLocale } from "@kumi/i18n";
 import { apply, serviceEnv, serviceOf, serviceStatus, SERVICES, stageServiceValue, localPluginEnv, pluginVaultName, stageVaultUpload, type Manifest, connect, loadClubFormat, dayText, heldSummary, KumiError, leavingStatus, localDate, migrate, monthOf, movedAway, plan, readOnlySince, resealAll, run, runAsSystem, secretKeyStatus, setSecretKeys, textingRegistration, usageMonth, USAGE_KINDS, type Db } from "@kumi/core";
+import { seedDemo } from "./demo_seed.ts";
+import { demoReset, DemoResetRefused } from "./demo_reset.ts";
 import { ExportRefused, exportHeader, importExport, isExportFile, makeExport, PASSPHRASE_MIN } from "./export.ts";
 import { backupKey, fetchOffsite, makeBackup, nightlyBackup, offsiteLatest, offsitePrefix, readableDump, readOpsRecords, RestoreFailed, restoreTest, safeRestore, scheduledDue, writeOpsRecords } from "./backups.ts";
 import { S3Client, s3FromEnv } from "./s3.ts";
@@ -142,7 +147,7 @@ async function formatOf(url: string): Promise<void> {
 
 /** The commands that run on the club's server itself, against its database. Everything else is the club's own
  *  commands, from any computer signed in to the club (cli_remote.ts: kumi login, kumi help). */
-const ON_SERVER = new Set(["setup", "import", "move-in", "texting", "usage", "export", "moved", "read-only", "leaving", "held", "doctor", "reset-sign-in", "sign-in-link", "owner", "backup",
+const ON_SERVER = new Set(["demo", "setup", "import", "move-in", "texting", "usage", "export", "moved", "read-only", "leaving", "held", "doctor", "reset-sign-in", "sign-in-link", "owner", "backup",
   "offsite", "pitr", "restore", "restore-test", "rotate-key", "keys", "settings", "update", "rollback", "releases"]);
 
 async function main(): Promise<number> {
@@ -628,6 +633,31 @@ async function main(): Promise<number> {
       console.log(say(r.plan.summary));
       return 0;
     } finally { await db.destroy(); }
+  }
+  // The demo club (docs/setup/demo.md): seeded once into an empty database, then rebuilt every night.
+  if (cmd === "demo" && sub === "seed") {
+    const db = await clubDb();
+    try {
+      await migrate(db);
+      if (await db.selectFrom("club").select("name").executeTakeFirst()) { if (json) out({ ok: false, error: "club_exists" }); else console.error(t(lang, "cli.demo_club_exists")); return 2; }
+      const r = await seedDemo(db);
+      if (json) { out({ ok: true, ms: r.ms, counts: r.counts }); return 0; }
+      console.log(t(lang, "cli.demo_seeded", { seconds: (r.ms / 1000).toFixed(1) }));
+      return 0;
+    } finally { await db.destroy(); }
+  }
+  if (cmd === "demo" && sub === "reset") {
+    try {
+      const r = await demoReset(dbUrl(), { scheduled: args.includes("--scheduled"), log: json ? () => {} : undefined });
+      if (json) { out({ ok: !r.error, ...r }); return r.error ? 1 : 0; }
+      if (!r.ran) return 0;   // --scheduled, and not due yet
+      if (r.error) { console.error(t(lang, "cli.demo_reset_failed", { error: r.error })); return 1; }
+      return 0;
+    } catch (e) {
+      if (!(e instanceof DemoResetRefused)) throw e;
+      if (json) out({ ok: false, refused: e.message }); else console.error(t(lang, "cli.demo_reset_refused", { reason: e.message }));
+      return 2;
+    }
   }
   if (cmd === "backup") {
     const db = await clubDb();

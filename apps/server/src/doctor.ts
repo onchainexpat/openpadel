@@ -3,7 +3,7 @@
 // check that isn't fine. It only reads: nothing here changes the club or sends anything.
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { both, money, type Key, type Params, type Text } from "@kumi/i18n";
-import { answerCounts, monthOf, clubStripeAccount, dayText, emailDomain, suppressionCounts, heartbeats, heldSummary, leavingOn, localDate, localParts, movedAway, parseSecretKey, pendingMigrations, ownCatalog, pluginSecrets, problemText, readOnlySince, StripeProvider, textCounts, textingRegistration, usageGaps, usageView, type Db, type Manifest } from "@kumi/core";
+import { answerCounts, heartbeat, monthOf, clubStripeAccount, dayText, emailDomain, suppressionCounts, heartbeats, heldSummary, leavingOn, localDate, localParts, movedAway, parseSecretKey, pendingMigrations, ownCatalog, pluginSecrets, problemText, readOnlySince, StripeProvider, textCounts, textingRegistration, usageGaps, usageView, type Db, type Manifest } from "@kumi/core";
 import { s3FromEnv } from "./s3.ts";
 import { offsitePrunes } from "./backups.ts";
 import { archiverFailing, archiverState, PITR_CONF, PITR_TEST_WAIT_MS } from "./pitr.ts";
@@ -13,7 +13,7 @@ import { answerModels, checkAnswerKeys } from "./answerer.ts";
 import { memberUrl, walletDomainOf } from "./addresses.ts";
 import { VERSION } from "./version.ts";
 import { pluginsHealth } from "./plugins.ts";
-import { namesThatDiffer, oldNamesInUse, serviceEnv, SERVICES, setting, settingName } from "@kumi/core";
+import { demoAsked, demoMark, demoStartProblems, namesThatDiffer, oldNamesInUse, serviceEnv, SERVICES, setting, settingName } from "@kumi/core";
 
 export type CheckState = "ok" | "warn" | "fail" | "off";
 export interface Check { id: string; state: CheckState; text: Text; doc?: string;
@@ -56,6 +56,16 @@ export async function doctor(db: Db, fileEnv: Env = process.env, deps: { fetch?:
   const club = await db.selectFrom("club").select(["name", "time_zone", "terms_url", "privacy_policy_url"]).executeTakeFirst();
   if (!club) { add("club", "fail", "club.missing", {}, "docs/setup/README.md"); return checks; }
   add("club", "ok", "club.ok", { name: club.name, tz: club.time_zone });
+  // The demo club (docs/setup/demo.md): one line when the settings file turns it on, or the database is the demo seed's.
+  const mark = await demoMark(db).catch(() => null);
+  if (demoAsked(fileEnv) || mark) {
+    const problem = demoAsked(fileEnv) ? demoStartProblems({ env: fileEnv, vault: env, marked: Boolean(mark) }) : null;
+    const reset = await heartbeat(db, "demo_reset").catch(() => null);
+    if (!demoAsked(fileEnv)) add("demo", "off", "demo.marked_off", {}, "docs/setup/demo.md");
+    else if (problem) add("demo", "fail", "demo.refused", { reason: problem }, "docs/setup/demo.md");
+    else if (reset?.last_error) add("demo", "fail", "demo.reset_failed", { error: reset.last_error }, "docs/setup/demo.md");
+    else add("demo", "ok", "demo.on", { when: dayText(localDate(reset?.last_ok_at ?? mark!.seeded_at, club.time_zone)) }, "docs/setup/demo.md");
+  }
   // Read-only (read_only.ts), the host's switch: said while it's on, and nothing when it's off.
   const readOnly = await readOnlySince(db).catch(() => null);
   if (readOnly) add("read_only", "warn", "read_only.on", { since: dayText(localDate(readOnly, club.time_zone)) });

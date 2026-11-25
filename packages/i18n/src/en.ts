@@ -6782,6 +6782,15 @@ export const en = {
   "ui.start_copy_link": "Copy the members' app link",
   // ---- The demo club (demo.ts): the server's words ----
   "error.demo_closed": "Not in the demo. In your own club's {product} this works for real; here nothing reaches anyone or costs anything.",
+  "ops.job_demo_reset": "the demo club's nightly reset",
+  "cli.demo_club_exists": "This database already has a club, so the demo isn't seeded into it. The demo seed only goes into an empty database.",
+  "cli.demo_seeded": "The demo club is ready (built in {seconds} s). Turn the demo on with OPENPADEL_DEMO=1 in the settings file, then restart the server.",
+  "cli.demo_reset_failed": "The demo reset failed twice: {error}. The database is empty, with its demo mark kept, so `openpadel demo reset` can run again.",
+  "cli.demo_reset_refused": "Not reset: {reason}.",
+  "doctor.demo.on": "Demo: on. This is the demo club, with practice mode on and no live Stripe key; nothing is sent, charged or connected, and it was last rebuilt {when}.",
+  "doctor.demo.refused": "Demo: OPENPADEL_DEMO=1 is set, but the server won't start as the demo: {reason}.",
+  "doctor.demo.reset_failed": "Demo: on, but the last nightly reset failed ({error}). Run `openpadel demo reset` as root and look at what it says.",
+  "doctor.demo.marked_off": "Demo: this database is the demo seed's, but the demo is off (no OPENPADEL_DEMO=1), so it isn't reset or opened to visitors.",
   // ---- The demo club: the apps' words (the bar, the role pickers) ----
   "ui.demo_bar": "This is a demo of {product}: the people are made up, and nothing is sent or charged. It all resets every night at {time}.",
   "ui.demo_get": "Get {product} for your club",
