@@ -41,6 +41,7 @@ export function Ask() {
     <main>
       <h1>{t("ui.ask_title")}</h1>
       {sheet}
+      {!assistant && club.value?.demo && <section class="card"><h2>{club.value.assistant_name ? t("ui.assistant_club_named") : t("ui.assistant_club_title")}</h2><p class="meta">{t("ui.demo_ask_off")}</p></section>}
       {assistant && <section class="card"><h2>{club.value?.assistant_name ? t("ui.assistant_club_named") : t("ui.assistant_club_title")}</h2><AskChat key={lang.value} surface="member" status={assistant} /></section>}
       <section class="card">
         <h2>{t("ui.common_questions")}</h2>

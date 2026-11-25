@@ -5,8 +5,10 @@ import { api, ApiError, club, emailedNote, farewell, lang, loadMe, passkeyFailur
 import { protectedPost } from "./pow.ts";
 import { PolicyLinks, shownPolicies } from "./Policies.tsx";
 import { Illustration } from "./Illustration.tsx";
+import { demo } from "./demo_lazy.ts";
 
-export function SignIn() {
+/** `app`: which app signs in, for the demo's role picker (staff roles, or made-up members). */
+export function SignIn({ app = "member" }: { app?: "staff" | "member" } = {}) {
   // By email, or by a code texted to a mobile number when the club texts.
   const [by, setBy] = useState<"email" | "phone">("email");
   const [email, setEmail] = useState(""), [phone, setPhone] = useState(""), [code, setCode] = useState(""), [sent, setSent] = useState(false);
@@ -72,6 +74,7 @@ export function SignIn() {
     <main class="card" key="sign-in">
       <SignInMark />
       <h1>{t("ui.sign_in_title", { club: clubName })}</h1>
+      {demo(app)}
       {farewell.value && <p class="note" role="status">{t("ui.account_deleted")}</p>}
       {club.value?.public_page && <p class="meta"><a href="/public">{t("ui.about_the_club")}</a></p>}
       {!sent && by === "email" && <Illustration name="sign-in" size="s" class="signin-art" />}

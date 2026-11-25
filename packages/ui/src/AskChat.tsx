@@ -55,6 +55,8 @@ export function AskChat({ surface, status: given, autoFocus }: { surface: "staff
   };
 
   if (!status) return error ? <p class="error" role="alert">{error}</p> : <Skeleton shape="rows" rows={2} />;
+  // The demo: the assistant is part of hosted Kumi, off here (it costs for every visitor).
+  if (!status.on && club.value?.demo) return <p class="meta">{t("ui.demo_ask_off")}</p>;
   if (!status.on) return surface === "staff" ? <p class="meta">{t("ui.assistant_off_staff")}</p> : null;
   if (status.turned_off) return <p>{t("ui.assistant_turned_off")} <button type="button" onClick={turnOn}>{t("ui.assistant_turn_on")}</button></p>;
   const cap = status.spending.weekly_cap_cents;

@@ -1,6 +1,6 @@
 import { ErrorBoundary, LocationProvider, Router, Route, useLocation } from "preact-iso";
 import { useEffect, useState } from "preact/hooks";
-import { Skeleton, NotFound, api, chatsUnread, club, Inbox, InboxLink, lang, lazyPage, loadChatsUnread, loadMe, loadUnread, Greeting, me, Notices, t, type Club, SignIn, ProfilePage as Profile, TwoFactor, applyBrand, applyTitle } from "@kumi/ui";
+import { Skeleton, demo, NotFound, api, chatsUnread, club, Inbox, InboxLink, lang, lazyPage, loadChatsUnread, loadMe, loadUnread, Greeting, me, Notices, t, type Club, SignIn, ProfilePage as Profile, TwoFactor, applyBrand, applyTitle } from "@kumi/ui";
 import { Home } from "./Home.tsx";
 import { TabBar } from "./TabBar.tsx";
 import { MyPlaces } from "./MyPlaces.tsx";
@@ -73,11 +73,14 @@ export function App() {
   }, [inside]);
   // The chats' badge once the club says whether it has chats.
   useEffect(() => { if (inside && club.value?.players_chat) void loadChatsUnread(); }, [inside, club.value?.players_chat]);
-  if (me.value === undefined) return <Skeleton />;
-  if (me.value === null) return <SignIn />;
-  if (me.value.gate) return <ErrorBoundary><TwoFactor /></ErrorBoundary>;
+  // The demo's bar (Demo.tsx), on every screen, loaded only on the demo.
+  const bar = demo("bar");
+  if (me.value === undefined) return <>{bar}<Skeleton /></>;
+  if (me.value === null) return <>{bar}<SignIn app="member" /></>;
+  if (me.value.gate) return <>{bar}<ErrorBoundary><TwoFactor /></ErrorBoundary></>;
   return (
     <LocationProvider>
+      {bar}
       <header>
         <a class="club-name" href="/">{club.value?.logo && <img class="club-logo" src={club.value.logo} alt="" width={28} height={28} />}{club.value?.name}</a>
         <nav aria-label={t("ui.header_label")}><ChatsLink /><InboxLink /></nav>

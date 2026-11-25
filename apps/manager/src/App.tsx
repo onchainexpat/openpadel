@@ -1,6 +1,6 @@
 import { ErrorBoundary, LocationProvider, Router, Route, useLocation } from "preact-iso";
 import { useEffect, useState } from "preact/hooks";
-import { api, AskChat, NotFound, Skeleton, club, Icon, type IconName, mayCreate, signOutHere, Inbox, InboxLink, lang, lazyPage, loadMe, loadUnread, Greeting, me, Notices, t, type Club, type Me, SignIn, ProfilePage as Profile, TwoFactor, clubTime, applyBrand, applyTitle, useBackCloses, mayDo } from "@kumi/ui";
+import { api, AskChat, demo, NotFound, Skeleton, club, Icon, type IconName, mayCreate, signOutHere, Inbox, InboxLink, lang, lazyPage, loadMe, loadUnread, Greeting, me, Notices, t, type Club, type Me, SignIn, ProfilePage as Profile, TwoFactor, clubTime, applyBrand, applyTitle, useBackCloses, mayDo } from "@kumi/ui";
 import { Schedule } from "./Schedule.tsx";
 import { Courts, HoverCard, NewBooking, SessionPanel } from "./Courts.tsx";
 import { NARROW, useDrawer, useMedia } from "./drawer.ts";
@@ -347,19 +347,22 @@ export function App() {
     idle(next);
   }, [inside]);
 
-  if (me.value === undefined) return <Skeleton />;
-  if (me.value === null) return <SignIn />;
-  if (me.value.gate) return <ErrorBoundary><TwoFactor /></ErrorBoundary>;
+  // The demo's bar (Demo.tsx), on every screen, loaded only on the demo.
+  const bar = demo("bar");
+  if (me.value === undefined) return <>{bar}<Skeleton /></>;
+  if (me.value === null) return <>{bar}<SignIn app="staff" /></>;
+  if (me.value.gate) return <>{bar}<ErrorBoundary><TwoFactor /></ErrorBoundary></>;
   const signOut = () => signOutHere();
   // Signed in with no staff role (a member, or support access that has ended): say so, rather than pages that can't load.
-  if (!me.value.support && !me.value.roles.some((r) => r.key !== "member")) return (
-    <main class="card"><p>{t(me.value.support_ended ? "ui.support_ended_you" : "ui.no_staff_role")}</p><button onClick={signOut}>{t("ui.sign_out")}</button></main>
+  if (!me.value.support && !me.value.roles.some((r) => r.key !== "member")) return (<>{bar}
+    <main class="card"><p>{t(me.value.support_ended ? "ui.support_ended_you" : "ui.no_staff_role")}</p><button onClick={signOut}>{t("ui.sign_out")}</button></main></>
   );
   const a = access(me.value), { changes, coachSide, show, home } = a;
   // A page outside those areas says so, rather than failing to load.
   const only = (area: string, page: any) => (show(area) ? page : NotForRole);
   return (
     <LocationProvider>
+      {bar}
       <Frame a={a} signOut={signOut}>
       <Notices items={[
         club.value?.moved ? <>{t("ui.moved_banner_staff")} {club.value.moved_to && <a href={club.value.moved_to}>{club.value.moved_to}</a>}</>
