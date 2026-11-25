@@ -83,7 +83,7 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
   const courts = (await db.selectFrom("court").select(["id", "name"]).orderBy("sort").orderBy("name").execute());
   const doubles = courts.filter((c) => c.name !== "Singles Court"), singles = courts.find((c) => c.name === "Singles Court")!;
 
-  await ok("club.update", { languages: ["en", "es"], gift_cards: true, about: "A six-court padel club with an indoor court, a singles court and a cafe. Leagues, clinics and open matches every week.",
+  await ok("club.update", { languages: ["en", "es"], gift_cards: true, court_bookings: true, about: "A six-court padel club with an indoor court, a singles court and a cafe. Leagues, clinics and open matches every week.",
     translations: { es: { about: "Un club de pádel con seis canchas, una techada, una de singles y una cafetería. Ligas, clínicas y partidos abiertos cada semana." } } }, owner);
   // Peak hours cost more: weekday evenings and weekend mornings. Members of either plan pay less off-peak.
   await ok("price.rule_set", { location_id: loc, name: "Weekday evenings", weekdays: [1, 2, 3, 4, 5], starts: "17:00", ends: "22:30", cents_per_hour: 4800, priority: 10,
@@ -179,16 +179,45 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
 
   phase("league");
   // ---- Court bookings: this week mostly booked at peak and part-booked off-peak, and eight weeks behind ----
-  const regulars = members.slice(0, 80);
+  const regulars = members;
   let bookings = 0;
-  const book = async (court: { id: string }, start: Date, minutes: number, o: { open?: boolean; players?: number; paid?: boolean; when?: Date; organiser?: { id: string; level: number } } = {}) => {
+  // How a court this week is paid: most in the app by card ahead of time (the stand-in payment provider settles it at
+  // once), some at the desk when booked, and a deliberate few not yet ("balance due" at the desk). Paid at seed time,
+  // the money posts then, as a court paid ahead does.
+  type Pay = "app" | "desk" | "none";
+  const inApp = new Map<string, number[]>();   // each organiser's courts this week, by when they end
+  const settle = async (paymentId: string, when: Date) => {
+    counts.actions!++;
+    await runAsSystem(db, "payment.settle", { payment_id: paymentId, outcome: "succeeded" }, "demo_seed", { now: when });
+  };
+  const book = async (court: { id: string }, start: Date, minutes: number, o: { open?: boolean; players?: number; pay?: Pay; when?: Date; organiser?: { id: string; level: number } } = {}) => {
     const org = o.organiser ?? r.pick(regulars), others = regulars.filter((m) => m.id !== org.id);
     const count = o.players ?? 4, places: { person_id: string; paid?: boolean }[] = [{ person_id: org.id }];
     while (places.length < count) { const p = r.pick(others); if (!places.some((x) => x.person_id === p.id)) places.push({ person_id: p.id }); }
+    // A member has at most three courts of their own ahead in the app (the club's limit): past that, the desk books it.
     const madeAt = o.when ?? new Date(Math.min(start.getTime() - (2 + r.int(5)) * 864e5, now.getTime()));
+    const band = { level_min: Math.max(1, org.level - 0.75), level_max: Math.min(7, org.level + 0.75), rated: true };
+  
+    const ends = inApp.get(org.id) ?? [], mine = ends.filter((e) => e > madeAt.getTime()).length;
+    inApp.set(org.id, [...ends, start.getTime() + minutes * 60_000]);
+    if (o.pay === "app" && mine < 3) {
+      // The organiser books and pays in the app; an open match's second player joins and pays their part the same way.
+      const x = await tryOk("booking.request", { court_id: court.id, starts_at: iso(start), minutes, person_id: org.id, ...(o.open ? { pay: "split", players: 4, open: band } : { pay: "whole", players: count }) }, as(org.id), madeAt);
+      if (x?.payment_id) {
+        await settle(x.payment_id, new Date(madeAt.getTime() + 60_000));
+        if (o.open) {
+          const mate = others.find((m) => m.level >= band.level_min && m.level <= band.level_max) ?? others[0]!;
+          const j = await tryOk("booking.join", { booking_id: x.booking_id, person_id: mate.id }, as(mate.id), new Date(madeAt.getTime() + 3600_000));
+          if (j?.payment_id) await settle(j.payment_id, new Date(madeAt.getTime() + 3600_000 + 60_000));
+        }
+        bookings++;
+        return x.booking_id as string;
+      }
+    }
+    const paid = o.pay === "app" || o.pay === "desk";
     const input: Record<string, unknown> = o.open
-      ? { court_id: court.id, starts_at: iso(start), minutes, pay: "split", places, open: { level_min: Math.max(1, org.level - 0.75), level_max: Math.min(7, org.level + 0.75), rated: true } }
-      : { court_id: court.id, starts_at: iso(start), minutes, places: o.paid ? places.map((p, n) => (n ? p : { ...p, paid: true })) : places, ...(o.paid ? { paid_method: "terminal" } : {}) };
+      ? { court_id: court.id, starts_at: iso(start), minutes, pay: "split", places: paid ? places.map((p) => ({ ...p, paid: true })) : places, open: band, ...(paid ? { paid_method: "terminal" } : {}) }
+      : { court_id: court.id, starts_at: iso(start), minutes, places: paid ? places.map((p, n) => (n ? p : { ...p, paid: true })) : places, ...(paid ? { paid_method: r.chance(0.3) ? "cash" : "terminal" } : {}) };
     const x = await tryOk("booking.create", input, desk, madeAt);
     if (x) bookings++;
     return x?.booking_id as string | undefined;
@@ -200,16 +229,20 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
   // The members' picker's three: each a member of a plan, with courts of their own this week (made first, so the
   // times are theirs) and a place in an open match.
   const pickers = [members[0]!, members[2]!, members[4]!];
+  for (const m of pickers) inApp.set(m.id, [Infinity, Infinity]);
   for (const [n, m] of pickers.entries()) {
-    await ok("booking.create", { court_id: doubles[n]!.id, starts_at: iso(startOf(1 + n, 18.5)), minutes: 90, places: [{ person_id: m.id }, ...members.slice(60 + n * 3, 63 + n * 3).map((x) => ({ person_id: x.id }))] }, desk);
-    await ok("booking.create", { court_id: doubles[n + 1]!.id, starts_at: iso(startOf(4 + n, 9.5)), minutes: 90, places: [{ person_id: m.id }, { person_id: members[70 + n]!.id }] }, desk);
+    const madeAt = at(-1, 20, n * 10);
+    const x = await ok("booking.request", { court_id: doubles[n]!.id, starts_at: iso(startOf(1 + n, 18.5)), minutes: 90, pay: "whole", players: 4, person_id: m.id }, as(m.id), madeAt);
+    await settle(x.payment_id, new Date(madeAt.getTime() + 60_000));
+    for (const f of members.slice(60 + n * 3, 63 + n * 3)) await ok("booking.add_player", { booking_id: x.booking_id, person_id: f.id }, desk, new Date(madeAt.getTime() + 120_000));
+    await ok("booking.create", { court_id: doubles[n + 1]!.id, starts_at: iso(startOf(4 + n, 9.5)), minutes: 90, places: [{ person_id: m.id, paid: true }, { person_id: members[70 + n]!.id }], paid_method: "terminal" }, desk, madeAt);
   }
   bookings += 6;
   // Late cancellations: paid courts called off an hour or two before, given back as club credit.
   let late = 0;
   for (const days of [-1, 1, 2]) {
     const c = courts[1 + late]!, start = startOf(days, 12.5);
-    const id = await book(c, start, 90, { paid: true, when: new Date(Math.min(start.getTime() - 3 * 3600_000, now.getTime())) });
+    const id = await book(c, start, 90, { pay: "desk", when: new Date(Math.min(start.getTime() - 3 * 3600_000, now.getTime())) });
     if (!id) continue;
     if (await tryOk("booking.cancel", { booking_id: id, reason: "Running late from work", refund: "credit" }, desk, new Date(Math.min(start.getTime() - 3600_000, now.getTime())))) late++;
   }
@@ -234,29 +267,33 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
   counts.actions!++;
   counts.playtomic = (mirrored as { fetched?: number }).fetched ?? pt.length;
 
-  // History: the regulars' weekly courts, from eight weeks back to the week after next (one change books each series).
-  // Unpaid in the books: the books post a payment when the change is made, so one made now for a past week would
-  // count today. They give occupancy, players' history and a busy grid.
+  // History: the regulars' weekly courts over the eight weeks before this one (one change books each series), each
+  // ending before the days around today. Unpaid in the books: the books post a payment when the change is made, so
+  // one made now for a past week would count today. They give occupancy, players' history and the reports' weeks.
   let series = 0;
   for (let dow = 0; dow < 7; dow++) for (const h of SLOTS) for (const c of courts) {
     if (!r.chance(peak(h) ? 0.4 : 0.1)) continue;
-    const first = startOf(-56 + dow, h), org = r.pick(regulars);
-    const x = await tryOk("booking.repeat", { court_id: c.id, starts_at: iso(first), minutes: 90, person_id: org.id, weeks: 9 }, desk, new Date(first.getTime() - 864e5));
+    const first = startOf(-58 + dow, h), org = r.pick(regulars);
+    const x = await tryOk("booking.repeat", { court_id: c.id, starts_at: iso(first), minutes: 90, person_id: org.id, weeks: 8 }, desk, new Date(first.getTime() - 864e5));
     if (x) series++;
   }
   counts.weekly_series = series;
   phase("weekly series");
   // This week: from two days ago to six days ahead.
   const thisWeek: string[] = [], playedToday: string[] = [];
+  let unpaidToday = 0;
   for (let days = -2; days <= 6; days++) {
     for (const h of SLOTS) {
       for (const [ci, c] of courts.entries()) {
-        const p = peak(h) ? (days <= 2 ? 0.95 : 0.8) : (days <= 2 ? 0.35 : 0.2);
+        const p = peak(h) ? (days <= 2 ? 0.95 : 0.8) : (days <= 2 ? 0.25 : 0.12);
         if (!r.chance(p)) continue;
         const start = startOf(days, h), past = start.getTime() < now.getTime();
         // Open matches looking for a 4th: a few in the days ahead.
         const open = !past && days >= 2 && ci < 5 && r.chance(0.12);
-        const id = await book(c, start, 90, { open, players: c.id === singles.id ? 2 : open ? 3 : 4, paid: days === 0 && past });
+        // Today's first three are still owed at the desk; the rest are paid, mostly in the app.
+        const pay: Pay = days === 0 && unpaidToday < 3 && !open ? "none" : r.chance(0.75) ? "app" : "desk";
+        const id = await book(c, start, 90, { open, players: c.id === singles.id ? 2 : open ? 3 : 4, pay });
+        if (id && pay === "none") unpaidToday++;
         if (!id) continue;
         thisWeek.push(id);
         if (days === 0 && past) playedToday.push(id);
@@ -264,13 +301,14 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
     }
   }
   counts.week_bookings = thisWeek.length;
+  counts.unpaid_today = unpaidToday;
   counts.bookings = bookings;
 
   phase("week");
   // Today's played courts are checked in; a few are no-shows from earlier this week.
   for (const b of playedToday) await tryOk("booking.check_in", { booking_id: b }, desk);
   const pastWeek = await db.selectFrom("booking").innerJoin("court_time", "court_time.booking_id", "booking.id").innerJoin("booking_player", "booking_player.booking_id", "booking.id")
-    .select(["booking.id", "booking_player.id as seat", sql<Date>`lower(court_time.during)`.as("starts")]).where("booking.id", "in", thisWeek).where(sql<boolean>`upper(court_time.during) < ${now} AND lower(court_time.during) > ${new Date(now.getTime() - 47 * 3600_000)}`).where("booking_player.removed_at", "is", null).orderBy("booking.id").orderBy("booking_player.id").execute();
+    .select(["booking.id", "booking_player.id as seat", sql<Date>`lower(court_time.during)`.as("starts")]).where("booking.id", "in", thisWeek).where(sql<boolean>`upper(court_time.during) < ${now} AND lower(court_time.during) > ${new Date(now.getTime() - 47 * 3600_000)}`).where("booking_player.removed_at", "is", null).where("booking_player.person_id", "is not", null).orderBy("booking.id").orderBy("booking_player.id").execute();
   let noShows = 0;
   for (const [n, s] of pastWeek.entries()) if (n % 37 === 5 && noShows < 4 && await tryOk("booking.mark_no_show", { booking_player_id: s.seat }, desk, new Date(new Date(s.starts).getTime() + 3600_000))) noShows++;
   counts.no_shows = noShows;
@@ -279,7 +317,7 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
   let lessons = 0;
   for (let k = 0; k < 4; k++) {
     const m = members[20 + k * 3]!, days = 1 + k, start = at(days, k % 3 === 0 ? 10 : 15);
-    if (await tryOk("booking.create_lesson", { coach_id: coaches[k % 3], starts_at: iso(start), minutes: 60, location_id: loc, pay: "whole", places: [{ person_id: m.id }] }, desk)) lessons++;
+    if (await tryOk("booking.create_lesson", { coach_id: coaches[k % 3], starts_at: iso(start), minutes: 60, location_id: loc, pay: "whole", places: [{ person_id: m.id, paid: true }], paid_method: "terminal" }, desk)) lessons++;
   }
   counts.lessons = lessons;
 

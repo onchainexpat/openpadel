@@ -80,6 +80,25 @@ test("the club looks lived in: six courts, about 120 members, a busy week, eight
   assert.equal(await count(db.selectFrom("message_template").select((eb) => eb.fn.countAll().as("n"))), 1, "a draft");
 });
 
+test("this week's courts are paid ahead, mostly in the app by card, but for three owed at the desk today", async () => {
+  const db = a.db, today = localDate(nowA, TZ);
+  const rows = await db.selectFrom("booking").innerJoin("court_time", "court_time.booking_id", "booking.id").leftJoin("open_match", "open_match.booking_id", "booking.id")
+    .select((eb) => ["booking.id", "booking.price_cents", "open_match.booking_id as open", eb.fn("lower", [eb.ref("court_time.during")]).as("starts"),
+      eb.selectFrom("payment").innerJoin("booking_player", "booking_player.id", "payment.booking_player_id").whereRef("booking_player.booking_id", "=", "booking.id")
+        .where("payment.status", "=", "succeeded").select((x) => x.fn.coalesce(x.fn.sum<string>("payment.amount_cents"), x.lit(0)).as("s")).as("paid"),
+      eb.selectFrom("payment").innerJoin("booking_player", "booking_player.id", "payment.booking_player_id").whereRef("booking_player.booking_id", "=", "booking.id")
+        .where("payment.status", "=", "succeeded").where("payment.method", "=", "card").select((x) => x.fn.countAll<string>().as("n")).as("card")])
+    .where("booking.status", "=", "confirmed").where("booking.kind", "=", "court").where("court_time.active", "=", true).execute();
+  const week = rows.filter((r) => localDate(new Date(r.starts as unknown as string), TZ) >= today);
+  assert.ok(week.length >= 100);
+  const unpaid = week.filter((r) => Number(r.paid ?? 0) === 0);
+  assert.equal(unpaid.length, 3, "three owed at the desk");
+  assert.ok(unpaid.every((r) => localDate(new Date(r.starts as unknown as string), TZ) === today), "today");
+  // Short of the price only where an open match still has a place to fill.
+  assert.ok(week.filter((r) => Number(r.paid ?? 0) > 0 && Number(r.paid) < r.price_cents).every((r) => r.open));
+  assert.ok(week.filter((r) => Number(r.card ?? 0) > 0).length > week.length / 2, "most in the app by card");
+});
+
 test("the same club whatever the day: the same people in the same order, the same bookings, only the dates moved", async () => {
   const people = (db: Db) => db.selectFrom("person").select(["display_name", "email", "locale"]).orderBy("id").execute();
   assert.deepEqual(await people(b.db), await people(a.db));
