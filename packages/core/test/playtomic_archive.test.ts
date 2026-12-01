@@ -645,3 +645,17 @@ test("a support login never counts as coming back, even signing in itself", asyn
   assert.equal(await db.transaction().execute((trx) => markRejoined(trx, sup, new Date(base))), 0);
   assert.ok((await marker(ola)).every((m) => !m.rejoined_at));
 });
+
+test("re-issued in Playtomic under new booking ids: the old ones aren't reported missing", async () => {
+  // A tournament's court, then Playtomic cancels and recreates it with a new id at the same time. The old one stops
+  // coming back in the feed (never cancelled in the archive), and the mirror holds the new one.
+  pt.bookings.push(booking("ri-old", 24 * 10 + 15, { type: "TOURNAMENT" }));
+  await sync();
+  pt.bookings = pt.bookings.filter((b) => b.booking_id !== "ri-old");
+  pt.bookings.push(booking("ri-new", 24 * 10 + 15, { type: "TOURNAMENT" }));
+  await sync();
+  assert.equal((await mb("ri-old:pt-1"))?.status, "gone");
+  const c = await comparison(db, new Date(base), 14);
+  assert.equal(c.diffs.some((d) => d.key === "missing:ri-old"), false, JSON.stringify(c.diffs));
+  assert.equal(c.diffs.some((d) => d.key === "missing:ri-new"), false);
+});

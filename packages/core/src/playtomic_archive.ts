@@ -389,6 +389,9 @@ export async function comparison(db: Db | Trx, now: Date, days = 14) {
   };
   const diffs: Diff[] = [];
   for (const r of pt) {
+    // Gone from Playtomic's feed without a cancellation (Playtomic re-issues a tournament's courts under new booking ids):
+    // it isn't in Playtomic any more, so it's neither held here nor missing. Taken over ones still count below.
+    if (r.status === "gone" && !r.code) continue;
     const c = get(r.court_id!, new Date(r.starts_at));
     c.playtomic++;
     const base = { court: courts.get(r.court_id!) ?? "", starts_at: new Date(r.starts_at), type: r.booking_type };
