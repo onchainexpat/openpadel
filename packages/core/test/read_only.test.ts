@@ -21,7 +21,7 @@ async function pay(paymentId: string, who: string) {
   await openPayment(db, paymentId, people[who]!);
   const ref = (await db.selectFrom("payment").select("provider_ref").where("id", "=", paymentId).executeTakeFirstOrThrow()).provider_ref!;
   stripe.settle(ref, "succeeded");
-  return checkPayment(db, paymentId, "test");
+  return checkPayment(db, paymentId, "test", NOW);   // settled at the test's own time, never the real clock
 }
 
 before(async () => {

@@ -62,7 +62,7 @@ test("each text Twilio takes counts in the club's month and on its meter; 80% an
   assert.deepEqual(told.map((m) => [m.kind, m.subject]), [["usage_near_staff", "Usage: 80% of this month's cap is used"], ["usage_reached_staff", "Paused: this month's cap is reached"]]);
   assert.match(told[1]!.body, /^The club has used its \$10\.00 monthly cap for AI, texts and email \(\$10\.00\)\. Until December 1, 2026, what can wait waits/);
   assert.ok(!told.some((m) => m.body.includes("\u2014")));
-  assert.deepEqual((await staffAlerts(db, owner.personId!, new Date())).open.map((a) => a.kind), ["usage_reached_staff"]);
+  assert.deepEqual((await staffAlerts(db, owner.personId!, NOW)).open.map((a) => a.kind), ["usage_reached_staff"]);
 });
 
 test("past the cap a text isn't sent: it's in the inbox already and goes by email, and the cap is said only once", async () => {
@@ -92,7 +92,7 @@ test("raising the cap lets texts go at once and closes the alert with no one's n
   assert.equal(p.plan.summary.en, "Set the club's monthly cap for AI, texts and email to $15.00, with $0.00 allowed over it. $19.00 is used this month already, so what can wait stays paused until next month.");
   await run(db, "club.usage_cap_set", { cap_cents: 4000 }, owner, { now: NOW });
   assert.deepEqual([(await meter()).cap_cents, (await meter()).state, (await usage()).paused], [4000, "ok", false]);
-  const today = await staffAlerts(db, owner.personId!, new Date());
+  const today = await staffAlerts(db, owner.personId!, NOW);
   assert.deepEqual([today.open.length, today.handled.map((a) => [a.kind, a.handled_by])], [0, [["usage_reached_staff", ""]]]);
   await textForAnn();
   assert.deepEqual(await sendTexts(db, texter, { memberUrl: MEMBERS, now: NOW }), { sent: 1, dropped: 0, failed: 0 });

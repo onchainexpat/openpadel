@@ -65,7 +65,7 @@ test("an amount allowed over the cap: at the cap the owner hears and everything 
   const told = await db.selectFrom("outbound_message").select(["kind", "subject", "body"]).where("person_id", "=", owner.personId!).where("channel", "=", "email").where("kind", "like", "usage_%").orderBy("kind").execute();
   assert.deepEqual(told.map((m) => m.kind), ["usage_near_staff", "usage_over_staff", "usage_paused_staff"]);
   assert.equal(told[1]!.body, "The club has used its $10.00 monthly cap for AI, texts and email ($10.50). Everything keeps going up to $15.00, with the $5.00 allowed over the cap; past that, what can wait pauses until December 1, 2026. To change either, go to Usage.");
-  assert.deepEqual((await staffAlerts(db, owner.personId!, new Date())).open.map((a) => a.kind), ["usage_paused_staff"]);
+  assert.deepEqual((await staffAlerts(db, owner.personId!, NOW)).open.map((a) => a.kind), ["usage_paused_staff"]);
   // More allowed over it: what can wait goes again, and the pause needs nobody.
   const p = await run(db, "club.usage_cap_set", { cap_cents: 1000, over_cents: 1000 }, owner, { now: NOW });
   assert.equal(p.plan.summary.en, "Set the club's monthly cap for AI, texts and email to $10.00, and allow up to $10.00 more in a busy month. $15.10 is used this month.");

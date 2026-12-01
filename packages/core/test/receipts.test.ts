@@ -16,7 +16,7 @@ const issue = () => issueReceipts(db, { card, now: NOW });
 async function pay(paymentId: string, who: string) {
   await openPayment(db, paymentId, people[who]!);
   stripe.settle((await db.selectFrom("payment").select("provider_ref").where("id", "=", paymentId).executeTakeFirstOrThrow()).provider_ref!, "succeeded");
-  assert.equal(await checkPayment(db, paymentId, "test"), "succeeded");
+  assert.equal(await checkPayment(db, paymentId, "test", NOW), "succeeded");   // at the test's own time, never the real clock
 }
 const emails = (who: string, kind: string) => db.selectFrom("outbound_message").select(["subject", "body", "link", "channel"]).where("person_id", "=", people[who]!).where("kind", "=", kind).orderBy("id").execute();
 async function rejects(p: Promise<unknown>, code: string) {
