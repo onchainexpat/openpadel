@@ -7,7 +7,10 @@ server starts.
 
 openPadel was called Kumi until 7 November 2026; the releases from before then keep the name they had.
 
-## Unreleased
+## 0.9.3 (2026-12-01)
+
+### When updating
+Nothing to do.
 
 ### Fixed
 - The owner's daily "Playtomic and openPadel differ" message no longer lists bookings Playtomic has re-issued under
