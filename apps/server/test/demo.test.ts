@@ -61,6 +61,14 @@ test("the server refuses to start as the demo when a condition fails, and names 
   assert.equal(unmarked.status, 1); assert.match(unmarked.stderr, /needs a demo club's database, and this one isn't/);
 });
 
+test("on a demo server, the command line closes what the apps close: keys, export, restore, imports", async () => {
+  const cli = new URL("../src/cli.ts", import.meta.url).pathname, url = await urlOf(demo.db);
+  for (const argv of [["export"], ["restore", "x.dump", "--yes"], ["connect", "stripe", "--set", "secret_key", "--from-stdin"], ["import", "members", "x.csv"], ["owner", "add", "a@kestrel.test", "--yes"], ["setup", "apply"]]) {
+    const r = spawnSync(process.execPath, [cli, ...argv], { env: { PATH: process.env.PATH!, DATABASE_URL: url, ...DEMO_ENV }, encoding: "utf8", input: "", timeout: 60_000 });
+    assert.equal(r.status, 2, argv.join(" ")); assert.match(r.stderr, /^Not in the demo\./, argv.join(" "));
+  }
+});
+
 test("everything on the closed list is refused with \"Not in the demo\", to the demo owner too; with the demo off it's the usual rules", async () => {
   setDemoMode(true);
   const owner = { personId: people.owner, via: "web", lang: "en" as const, auth: "demo" as const };

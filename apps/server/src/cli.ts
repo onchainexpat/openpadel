@@ -61,6 +61,7 @@ import { basename, join, resolve } from "node:path";
 import { both, money, t, pickLang, type Key, type Lang, type Text, formatLocale } from "@kumi/i18n";
 import { apply, serviceEnv, serviceOf, serviceStatus, SERVICES, stageServiceValue, localPluginEnv, pluginVaultName, stageVaultUpload, type Manifest, connect, loadClubFormat, dayText, heldSummary, KumiError, leavingStatus, localDate, migrate, monthOf, movedAway, plan, readOnlySince, resealAll, run, runAsSystem, secretKeyStatus, setSecretKeys, textingRegistration, usageMonth, USAGE_KINDS, type Db } from "@kumi/core";
 import { seedDemo } from "./demo_seed.ts";
+import { demoAsked, notInDemo, setDemoMode } from "@kumi/core";
 import { demoReset, DemoResetRefused } from "./demo_reset.ts";
 import { ExportRefused, exportHeader, importExport, isExportFile, makeExport, PASSPHRASE_MIN } from "./export.ts";
 import { backupKey, fetchOffsite, makeBackup, nightlyBackup, offsiteLatest, offsitePrefix, readableDump, readOpsRecords, RestoreFailed, restoreTest, safeRestore, scheduledDue, writeOpsRecords } from "./backups.ts";
@@ -161,6 +162,15 @@ async function main(): Promise<number> {
   if (first !== undefined && !ON_SERVER.has(first) && !serverPlugin && !serverConnect) {
     const { remoteMain } = await import("./cli_remote.ts");
     return remoteMain(args);
+  }
+  // A demo server (OPENPADEL_DEMO=1, docs/setup/demo.md): what's closed in the apps is closed here too, for whoever runs
+  // it: service keys, export and restore, imports and moving in, plugins' keys, owners added, texting's registration and
+  // setting the club up from a file. The rest runs as the demo (its closed actions refused), except the demo's own commands.
+  if (demoAsked() && cmd !== "demo") {
+    const closed = ["export", "restore", "import", "move-in", "owner", "texting", "setup", "held", "read-only", "moved", "leaving"].includes(cmd ?? "")
+      || (cmd === "connect" && args.some((a) => a === "--set" || a.startsWith("--set=") || a === "--remove")) || serverPlugin;
+    if (closed) { if (json) out({ ok: false, error: "error.demo_closed" }); else console.error(notInDemo().text[lang]); return 2; }
+    setDemoMode(true);
   }
   if (cmd === "setup" && (sub === "plan" || sub === "apply")) {
     // A relative path is from where the person ran kumi (the server's wrapper runs it from the app's folder).
