@@ -7,7 +7,7 @@ server starts.
 
 openPadel was called Kumi until 7 November 2026; the releases from before then keep the name they had.
 
-## Unreleased
+## 0.10.0 (2026-12-01)
 
 ### When updating
 Nothing to do: demo mode is off unless the settings file turns it on (`OPENPADEL_DEMO=1`), and a club's own server
