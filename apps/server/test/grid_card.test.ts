@@ -112,7 +112,8 @@ test("without people or money (a role the club made covering bookings): no names
     assert.ok(x.pt_type, "the type still colours it");
   }
   const text = JSON.stringify(g);
-  assert.ok(!text.includes("Padelhead") && !text.includes("3.4") && !text.includes("Xavi"));
+  // A level is never there ("3.4" alone also matches a time's milliseconds, like 10:53.412Z, which made this flaky).
+  assert.ok(!text.includes("Padelhead") && !/"level":"?3\.4/.test(text) && !text.includes("Xavi"));
 });
 
 test("a coach: their own lesson with their student's level and plan, no money; anyone else's booking only \"Booked\"", async () => {
