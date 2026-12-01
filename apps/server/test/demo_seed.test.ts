@@ -2,6 +2,7 @@
 // it's built on (only the dates move), and never over a club that's already there.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { sql } from "kysely";
 import { freshDb } from "../../../packages/core/test/helpers.ts";
 import { demoMark, localDate, type Db } from "@kumi/core";
 import { DEMO_SEED_VERSION, seedDemo } from "../src/demo_seed.ts";
@@ -80,7 +81,7 @@ test("the club looks lived in: six courts, about 120 members, a busy week, eight
   assert.equal(await count(db.selectFrom("message_template").select((eb) => eb.fn.countAll().as("n"))), 1, "a draft");
 });
 
-test("this week's courts are paid ahead, mostly in the app by card, but for three owed at the desk today", async () => {
+test("money looks like one day's: today's courts paid, mostly in the app by card, but for three owed at the desk; later days mostly paid on the day", async () => {
   const db = a.db, today = localDate(nowA, TZ);
   const rows = await db.selectFrom("booking").innerJoin("court_time", "court_time.booking_id", "booking.id").leftJoin("open_match", "open_match.booking_id", "booking.id")
     .select((eb) => ["booking.id", "booking.price_cents", "open_match.booking_id as open", eb.fn("lower", [eb.ref("court_time.during")]).as("starts"),
@@ -89,14 +90,21 @@ test("this week's courts are paid ahead, mostly in the app by card, but for thre
       eb.selectFrom("payment").innerJoin("booking_player", "booking_player.id", "payment.booking_player_id").whereRef("booking_player.booking_id", "=", "booking.id")
         .where("payment.status", "=", "succeeded").where("payment.method", "=", "card").select((x) => x.fn.countAll<string>().as("n")).as("card")])
     .where("booking.status", "=", "confirmed").where("booking.kind", "=", "court").where("court_time.active", "=", true).execute();
-  const week = rows.filter((r) => localDate(new Date(r.starts as unknown as string), TZ) >= today);
-  assert.ok(week.length >= 100);
-  const unpaid = week.filter((r) => Number(r.paid ?? 0) === 0);
-  assert.equal(unpaid.length, 3, "three owed at the desk");
-  assert.ok(unpaid.every((r) => localDate(new Date(r.starts as unknown as string), TZ) === today), "today");
+  const dayOf = (r: { starts: unknown }) => localDate(new Date(r.starts as unknown as string), TZ);
+  const todays = rows.filter((r) => dayOf(r) === today), later = rows.filter((r) => dayOf(r) > today);
+  assert.ok(todays.length >= 15 && later.length >= 80);
+  const unpaid = todays.filter((r) => Number(r.paid ?? 0) === 0);
+  assert.equal(unpaid.length, 3, `three owed at the desk today: ${unpaid.length} of ${todays.length}, ${todays.filter((r) => new Date(r.starts as unknown as string) < nowA).length} started`);
   // Short of the price only where an open match still has a place to fill.
-  assert.ok(week.filter((r) => Number(r.paid ?? 0) > 0 && Number(r.paid) < r.price_cents).every((r) => r.open));
-  assert.ok(week.filter((r) => Number(r.card ?? 0) > 0).length > week.length / 2, "most in the app by card");
+  assert.ok(todays.filter((r) => Number(r.paid ?? 0) > 0 && Number(r.paid) < r.price_cents).every((r) => r.open));
+  assert.ok(todays.filter((r) => Number(r.card ?? 0) > 0).length > todays.length / 2, "most in the app by card");
+  const laterPaid = later.filter((r) => Number(r.paid ?? 0) > 0).length;
+  assert.ok(laterPaid > 0 && laterPaid < later.length / 3, `a few later courts paid today (${laterPaid} of ${later.length})`);
+  // Today's takings, as Today adds them up: a believable day for a six-court club, not the week's.
+  const from = new Date(`${today}T00:00:00-08:00`);
+  const take = await db.selectFrom("ledger_entry").innerJoin("ledger_txn", "ledger_txn.id", "ledger_entry.txn_id").innerJoin("ledger_account", "ledger_account.id", "ledger_entry.account_id")
+    .select(sql<string>`coalesce(sum(-ledger_entry.amount_cents), 0)`.as("c")).where("ledger_account.kind", "=", "revenue").where("ledger_txn.at", ">=", from).executeTakeFirstOrThrow();
+  assert.ok(Number(take.c) > 50_000 && Number(take.c) < 400_000, `today's takings: $${Number(take.c) / 100}`);
 });
 
 test("the same club whatever the day: the same people in the same order, the same bookings, only the dates moved", async () => {

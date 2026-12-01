@@ -11,7 +11,7 @@
 import { Hono, type Context } from "hono";
 import { sql } from "kysely";
 import { productName, t, type Key, type Lang } from "@kumi/i18n";
-import { ASK_ENDED, checkInOpen, decide, paymentProvider, PLUGIN_OWN, yesesReachable, type Payout, type Yes, KumiError, levelQueue, localDate, mayAnswer, onDate, outstandingCredit, promoOff, staffAlerts, type Db, type Owners } from "@kumi/core";
+import { ASK_ENDED, demoMode, checkInOpen, decide, paymentProvider, PLUGIN_OWN, yesesReachable, type Payout, type Yes, KumiError, levelQueue, localDate, mayAnswer, onDate, outstandingCredit, promoOff, staffAlerts, type Db, type Owners } from "@kumi/core";
 import { seesChats } from "./chats.ts";
 import { seesMoney } from "./receipts.ts";
 import { planLines, saidIn, shortSummary } from "./changes.ts";
@@ -314,7 +314,8 @@ export function todayRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Conte
     }) };
   }
 
-  const startedFor = async (l: Lang) => { const g = await gettingStartedView(db, l); return g.hidden_at ? null : g; };
+  // The demo (demo.ts) is set up already, and its visitors couldn't finish what's left (keys, going live): no list there.
+  const startedFor = async (l: Lang) => { if (demoMode()) return null; const g = await gettingStartedView(db, l); return g.hidden_at ? null : g; };
 
   app.get("/staff/today", async (c) => {
     const id = me(c)!.id, o = await lens(id), now = new Date(), l = lang(c);

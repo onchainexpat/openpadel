@@ -173,6 +173,10 @@ test("/club and /health say demo, with the bar's link and the reset's time; noth
   const health = await app.request("/health");
   assert.equal((await health.json() as { demo?: boolean }).demo, true);
   assert.equal(health.headers.get("x-robots-tag"), "noindex");
+  // Getting started isn't on the demo owner's Today: the demo is set up, and visitors couldn't finish what's left.
+  const owner = cookieOf(await pick(app, { role: "owner" }));
+  const today = await (await app.request("/staff/today", { headers: { cookie: owner } })).json() as { getting_started: unknown };
+  assert.equal(today.getting_started, null);
   setDemoMode(false);
   const off = await (await app.request("/club")).json() as Record<string, unknown>;
   assert.equal(off.demo, undefined); assert.equal((await (await app.request("/health")).json() as { demo?: boolean }).demo, undefined);

@@ -181,9 +181,11 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
   // ---- Court bookings: this week mostly booked at peak and part-booked off-peak, and eight weeks behind ----
   const regulars = members;
   let bookings = 0;
-  // How a court this week is paid: most in the app by card ahead of time (the stand-in payment provider settles it at
-  // once), some at the desk when booked, and a deliberate few not yet ("balance due" at the desk). Paid at seed time,
-  // the money posts then, as a court paid ahead does.
+  // How a court this week is paid: today's, most in the app by card ahead of time (the stand-in payment provider settles
+  // it at once), some at the desk, and a deliberate few not yet ("balance due" at the desk). The books post a payment
+  // when it's made, which is seed time (today, 4:00 after a reset), so only what a club takes in one day is paid: today's
+  // courts, and a few later ones booked and paid today. The rest of the week is paid at the club on the day, as the
+  // days behind today (like the eight weeks before them) are left in the books unpaid rather than counted as today's.
   type Pay = "app" | "desk" | "none";
   const inApp = new Map<string, number[]>();   // each organiser's courts this week, by when they end
   const settle = async (paymentId: string, when: Date) => {
@@ -290,10 +292,13 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
         const start = startOf(days, h), past = start.getTime() < now.getTime();
         // Open matches looking for a 4th: a few in the days ahead.
         const open = !past && days >= 2 && ci < 5 && r.chance(0.12);
-        // Today's first three are still owed at the desk; the rest are paid, mostly in the app.
-        const pay: Pay = days === 0 && unpaidToday < 3 && !open ? "none" : r.chance(0.75) ? "app" : "desk";
+        // Today's first three are still owed at the desk, the rest paid, mostly in the app; later days, a few paid in the
+        // app today and the rest at the club on the day; the days behind, unpaid in the books like the weeks before.
+        const roll = r.next();
+        const pay: Pay = days < 0 ? "none" : days > 0 ? (roll < 0.1 ? "app" : "none")
+          : unpaidToday < 3 && !open ? "none" : roll < 0.75 ? "app" : "desk";
         const id = await book(c, start, 90, { open, players: c.id === singles.id ? 2 : open ? 3 : 4, pay });
-        if (id && pay === "none") unpaidToday++;
+        if (id && days === 0 && pay === "none") unpaidToday++;
         if (!id) continue;
         thisWeek.push(id);
         if (days === 0 && past) playedToday.push(id);
@@ -326,7 +331,7 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
   // ---- Money at the desk: passes, a gift card, memberships sold today ----
   const pass10 = (await ok("pass_product.set", { name: "10 Court Pass", covers: "courts", price_cents: 30000, uses: 10, valid_days: 365, on_sale: true }, owner)).product_id as string;
   await ok("pass_product.set", { name: "5 Clinic Pass", covers: "programs", program_kinds: ["clinic"], price_cents: 15000, uses: 5, valid_days: 365, on_sale: true }, owner);
-  for (const m of members.slice(40, 43)) await ok("pass.sell", { person_id: m.id, product_id: pass10, cents: 30000, method: "terminal" }, desk);
+  for (const m of members.slice(40, 41)) await ok("pass.sell", { person_id: m.id, product_id: pass10, cents: 30000, method: "terminal" }, desk);
   await ok("gift_card.sell", { person_id: members[44]!.id, cents: 10000, method: "cash", for_name: "Jamie", message: "Happy birthday! See you on court." }, desk);
   for (const m of members.filter((_, n) => n % 2 === 1 && n >= 6).slice(0, 2)) await ok("membership.sell", { person_id: m.id, plan_id: planClub, cents: 7900, method: "terminal" }, desk);
 
