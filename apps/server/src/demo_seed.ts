@@ -151,7 +151,9 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
   phase("programs");
   // The league: eight pairs, a round-robin, the first weeks played. Made in the past, as it was then.
   const leagueStart = at(-35, 12);
-  const league = (await ok("program.create", { location_id: loc, kind: "league", name: "Autumn League", capacity: 16, price_cents: 6000, translations: { es: { name: "Liga de otoño" } } }, owner, leagueStart)).program_id as string;
+  // No entry fee: its sixteen places would each read owed at the desk on every league night, and paid now they'd post
+  // as today's takings (the books date a payment when it's made).
+  const league = (await ok("program.create", { location_id: loc, kind: "league", name: "Autumn League", capacity: 16, price_cents: 0, translations: { es: { name: "Liga de otoño" } } }, owner, leagueStart)).program_id as string;
   // League night once a week on Courts 4 and 5, from five weeks ago to two weeks on.
   await ok("session.add", { program_id: league, starts_at: iso(at(-35, 19)), ends_at: iso(at(-35, 22)), court_ids: [doubles[3]!.id, doubles[4]!.id], weeks: 8 }, owner, leagueStart);
   await ok("program.publish", { program_id: league }, owner, leagueStart);

@@ -105,6 +105,10 @@ test("money looks like one day's: today's courts paid, mostly in the app by card
   const take = await db.selectFrom("ledger_entry").innerJoin("ledger_txn", "ledger_txn.id", "ledger_entry.txn_id").innerJoin("ledger_account", "ledger_account.id", "ledger_entry.account_id")
     .select(sql<string>`coalesce(sum(-ledger_entry.amount_cents), 0)`.as("c")).where("ledger_account.kind", "=", "revenue").where("ledger_txn.at", ">=", from).executeTakeFirstOrThrow();
   assert.ok(Number(take.c) > 50_000 && Number(take.c) < 400_000, `today's takings: $${Number(take.c) / 100}`);
+  // And the league's sixteen places aren't owed at the desk every league night (it has no entry fee).
+  const owedPlaces = await db.selectFrom("enrolment").innerJoin("program", "program.id", "enrolment.program_id").select((eb) => eb.fn.countAll<string>().as("n"))
+    .where("program.kind", "=", "league").where("enrolment.status", "=", "booked").where("enrolment.paid_by", "=", "none").where("enrolment.price_cents", ">", 0).executeTakeFirstOrThrow();
+  assert.equal(Number(owedPlaces.n), 0);
 });
 
 test("the same club whatever the day: the same people in the same order, the same bookings, only the dates moved", async () => {
