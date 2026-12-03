@@ -40,7 +40,8 @@ export function People() {
   const [q, setQ] = useState(""), [staffOnly, setStaffOnly] = useState(false), [list, setList] = useState<Page | null>(null), [page, setPage] = useState(1);
   // The club's tags and saved groups (front desk and up): narrow the list to one of them.
   const [tag, setTag] = useState(""), [segment, setSegment] = useState(String(query.segment ?? "")), [lists, setLists] = useState<{ tags: { id: string; name: string }[]; segments: { id: string; name: string }[] } | null>(null);
-  const [adding, setAdding] = useState(false), [f, setF] = useState({ display_name: "", email: "", locale: lang.value as Lang });
+  // Opened from the phone's + (Add member): the form open from the start.
+  const [adding, setAdding] = useState(query.add === "1"), [f, setF] = useState({ display_name: "", email: "", locale: lang.value as Lang });
   // ?import=1 (or =playbypoint) opens the import, as the guided move-in links it (MoveSteps.tsx).
   const [csv, setCsv] = useState<Csv | null>(null), [importing, setImporting] = useState(Boolean(query.import)), [reading, setReading] = useState(false);
   // Which system the file is from: Playbypoint's list is read by its own preset (csv.ts), anything else as any spreadsheet.

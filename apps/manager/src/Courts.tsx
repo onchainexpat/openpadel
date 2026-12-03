@@ -113,6 +113,8 @@ export function Courts() {
   const closePanel = () => { setPicked(null); setForm(null); setBlocking(false); setChoosing(null); setLesson(false); setMatch(null); };
   // The phone's back button closes what's open (the side panel or Create), not the page: one entry while anything is.
   useBackCloses(panel || creating, () => { setCreating(false); closePanel(); });
+  // The phone's + sheet (QuickSheet.tsx): Book and Walk-in open the court picker on the day, Block court the block form.
+  useEffect(() => { if (query.do === "block" || query.do === "book" || query.do === "walkin") { closePanel(); if (query.do === "block") setBlocking(true); else setChoosing("once"); } }, [query.do]);
   // The phone's + (PhoneTabs in App.tsx) opens + Create here when the Schedule is already open.
   useEffect(() => { const open = () => { closePanel(); setCreating(true); }; addEventListener("kumi:create", open); return () => removeEventListener("kumi:create", open); }, []);
   shown = loc;

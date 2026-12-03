@@ -13,7 +13,7 @@ const src = (f: string) => readFileSync(join(import.meta.dirname, "../src", f), 
 test("each menu link is shown only to the roles that read its area, as before", () => {
   const app = src("App.tsx");
   const gates: [string, string][] = [
-    ['show("bookings")', "/courts"], ["coach", "/schedule"], ['show("bookings")', "/bookings"], ['show("members")', "/people"], ['show("programs")', "/programs"], ['show("money")', "/payments"],
+    ['show("bookings")', "/courts"], ["coach", "/my-day"], ['show("bookings")', "/bookings"], ['show("members")', "/people"], ['show("programs")', "/programs"], ['show("money")', "/payments"],
     ['show("memberships")', "/memberships"], ['coach || desk || areas?.includes("coaches")', "/coaches"], ['show("levels")', "/levels"], ['show("levels")', "/scores"],
     ["messages", "/messages"], ['show("members") && club.value?.players_chat', "/chats"], ["me.value?.playtomic", "/playtomic"], ['show("money") || coachSide', "/reports"],
     ["changes", "/usage"], ["changes && !me.value?.support", "/connectors"], ['show("settings") && mayCreate("role.create") && !me.value?.support', "/roles"], ["changes", "/changes"], ['show("settings")', "/settings"], ["true", "/profile"],
@@ -26,11 +26,11 @@ test("each menu link is shown only to the roles that read its area, as before", 
   assert.doesNotMatch(app, /<nav>\{coach && <a href="\/schedule">/);
 });
 
-test("the Schedule is home for those who read bookings; a coach keeps their own schedule and the accountant the reports", () => {
+test("the Schedule is home for those who read bookings; a coach starts on My day and the accountant the reports", () => {
   const app = src("App.tsx");
-  assert.match(app, /const base = areas \? \(coach \? Schedule : areas\.includes\("bookings"\) \? Courts : areaHome\[areas\[0\] \?\? ""\] \?\? Profile\)\n\s+: desk \? Courts : coach \? Schedule : roles\.includes\("accountant"\) \? Reports : show\("bookings"\) \? Courts : Programs;/);
-  // Old addresses still open what they did.
-  for (const path of ["/courts", "/people", "/programs", "/schedule"]) assert.ok(app.includes(`<Route path="${path}"`), path);
+  assert.match(app, /const base = areas \? \(coach \? MyDay : areas\.includes\("bookings"\) \? Courts : areaHome\[areas\[0\] \?\? ""\] \?\? Profile\)\n\s+: desk \? Courts : coach \? MyDay : roles\.includes\("accountant"\) \? Reports : show\("bookings"\) \? Courts : Programs;/);
+  // Old addresses still open what they did; a coach's two weeks stay at /schedule, linked from My day.
+  for (const path of ["/courts", "/people", "/programs", "/schedule", "/my-day"]) assert.ok(app.includes(`<Route path="${path}"`), path);
   // Settings, Agents moved into Connectors: its address opens Connectors at the agents.
   assert.match(app, /<Route path="\/agents" component=\{changes && !me\.value\.support \? ToConnectors : NotForRole\} \/>/);
 });

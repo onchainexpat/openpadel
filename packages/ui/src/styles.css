@@ -537,6 +537,40 @@ button.checked { background: #e3f3e8; border-color: #9fd0ae; color: #1e6b3a; }
 .since-list li { display: flex; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .since-list li > .meta { flex: none; min-width: 64px; }
 .since-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .since-rest summary { cursor: pointer; } .since-rest p { margin: 4px 0 0; }
+/* Today as the control room (0.11): the chips that link to what's waiting, Ask about today, the location switch, each
+   court right now as a tile (a dot and its words, never colour alone; a block hatched), and a need's buttons in place. */
+.today-chips { margin: 8px 0; } .today-chips a.count-chip { text-decoration: none; }
+.ask-today { display: flex; gap: 8px; margin: 12px 0; } .ask-today input { flex: 1; min-width: 0; margin: 0; } .ask-today button { margin: 0; flex: none; }
+.today-locs { max-width: 520px; margin: 12px 0; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; } .section-head h2 { margin-right: auto; }
+.court-tiles { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 8px 0; }
+@media (min-width: 700px) { .court-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .court-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.court-tile { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--card); min-width: 0; overflow-wrap: anywhere; }
+.court-tile > a { display: flex; flex-direction: column; gap: 2px; color: var(--ink); text-decoration: none; }
+.court-now { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.court-tile .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.court-in_use .dot, .court-walk_in .dot, .court-lesson .dot { background: #2f7d4a; } .court-program .dot { background: #b86a12; } .court-blocked .dot { background: var(--error); }
+.court-free { background: color-mix(in srgb, var(--brand) 8%, var(--card)); border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); }
+.court-blocked { background: repeating-linear-gradient(135deg, var(--card) 0 6px, color-mix(in srgb, var(--line) 70%, var(--card)) 6px 12px); }
+.need-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 0; } .need-row > span:first-child { flex: 1 1 220px; min-width: 0; }
+.need-acts { display: flex; flex-wrap: wrap; gap: 6px; } .need-acts button { margin: 0; }
+.need-others { flex-basis: 100%; margin: 4px 0 0; padding-left: 12px; border-left: 2px solid var(--line); }
+.need-row form { flex-basis: 100%; }
+.since-list li .since-main { flex: 1; min-width: 0; display: flex; flex-direction: column; } .since-list li > button { flex: none; margin: 0; align-self: center; }
+.since-why { font-size: 13px; } .since-list li.undone .since-what { text-decoration: line-through; color: var(--muted); }
+/* A coach's My day (MyDay.tsx): the card on now or next, a row a player with one button, Later today, the foot. */
+.now-card .now-when { margin: 0; color: var(--brand-ink); } .now-card h2 { margin: 4px 0; font-size: 18px; }
+.day-roster li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.day-roster li button { flex: none; margin: 0; min-width: 96px; } .day-roster .owed { color: var(--error); }
+.day-later li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.day-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; } .day-later .pill { align-self: flex-start; }
+.day-later li > .button { margin: 0; }
+.day-foot { display: flex; gap: 8px; margin: 16px 0; } .day-foot button { flex: 1; margin: 0; }
+.quick-tiles { display: grid; gap: 8px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 12px 0; }
+.quick-tile { width: 100%; margin: 0; min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.quick-say { font-size: 15px; }
+.drawer.quick-sheet { top: auto; left: 0; width: 100%; max-height: 85vh; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px rgba(0, 0, 0, .2); padding-bottom: calc(28px + env(safe-area-inset-bottom)); z-index: 12; }
 ul.plain li.card.ask, ul.plain li.card.need { padding: 14px 16px; border: 1px solid var(--line); } ul.plain li.card.connector { padding: 14px 16px; }
 .need-items li:last-child { border-bottom: 0; }
 .ask .ask-what { margin: 4px 0; overflow-wrap: anywhere; } .ask p { margin: 4px 0; }
