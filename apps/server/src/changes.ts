@@ -82,7 +82,7 @@ export function fieldChanges(rows: { entity: string; op: string; before: unknown
 }
 
 /** Why a change that went through can't be undone, in words; null when it can (or never went through). */
-function undoWhy(r: { status: string; action: string; undo_kind: string; undo_until: Date | null; plan: unknown }, lang: Lang, now: Date): string | null {
+export function undoWhy(r: { status: string; action: string; undo_kind: string; undo_until: Date | null; plan: unknown }, lang: Lang, now: Date): string | null {
   if (r.status !== "applied") return null;
   const note = (r.plan as StoredPlan | null)?.undo?.note;
   if (r.action === "action.undo") return t(lang, "error.cannot_undo", { reason: t(lang, "reason.undo_final") });

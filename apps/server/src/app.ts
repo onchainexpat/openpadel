@@ -55,7 +55,7 @@ export const CLIENT_ACTIONS = ["person.create", "person.import", "person.email_u
   "payment_found.refund", "payment_found.paid_elsewhere", "mirror.take_over", "broadcast.send", "broadcast.cancel", "segment.save", "segment.update", "template.save", "template.update",
   "tag.create", "tag.update", "fact.create", "fact.update", "program.set_name", "program.set_prices", "program.set_sign_up", "program.set_gender", "program.set_minimum", "program.publish", "program.cancel",
   "session.set_coach", "session.add", "series.cancel", "membership.grant", "membership.pause", "membership.unpause", "membership.resume", "membership.cancel", "membership.end",
-  "household.add_junior", "person.tag", "person.untag", "attendance.mark", "role.create", "move.step", "move.upload", "move.members", "move.memberships", "move.credit", "move.bookings", "move.programs"];
+  "household.add_junior", "person.tag", "person.untag", "attendance.mark", "session.cover", "coach.time_off_request", "role.create", "move.step", "move.upload", "move.members", "move.memberships", "move.credit", "move.bookings", "move.programs"];
 
 /** The changes the Schedule's + Create starts, for /me's `creates`; and making a role, for the staff menu's Roles item
  *  (an owner's, or a manager's to ask for). */
@@ -317,7 +317,7 @@ export function makeApp(deps: AppDeps) {
   app.route("/", twoFactorRoutes({ db, mailer, now, lang: (c) => c.get("lang"), me: (c) => c.get("me"), tries: secondStep }));
   // Getting started's card payments, email and practice mode, as doctor's checks say (getting_started.ts).
   startFromChecks(db);
-  app.route("/", readRoutes(db, (c) => c.get("me"), (c) => c.get("lang"), { production: deps.production ?? false }));
+  app.route("/", readRoutes(db, (c) => c.get("me"), (c) => c.get("lang"), { production: deps.production ?? false, now }));
   // Plugins (plugins.ts): the club's key for what it sends them, and what outside services post for them, passed on.
   usePluginIo({ production: deps.production ?? false, publicUrl, catalogUrl: deps.pluginCatalogUrl ?? null });
   app.route("/", pluginRoutes(db, { production: deps.production ?? false, now }));

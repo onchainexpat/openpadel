@@ -11,10 +11,10 @@
 import { Hono, type Context } from "hono";
 import { sql } from "kysely";
 import { productName, t, type Key, type Lang } from "@kumi/i18n";
-import { ASK_ENDED, demoMode, checkInOpen, decide, paymentProvider, PLUGIN_OWN, yesesReachable, type Payout, type Yes, KumiError, levelQueue, localDate, mayAnswer, onDate, outstandingCredit, promoOff, staffAlerts, type Db, type Owners } from "@kumi/core";
+import { ASK_ENDED, courtsNow, coverSuggestions, datesNeedingCover, demoMode, checkInOpen, decide, paymentProvider, PLUGIN_OWN, yesesReachable, type Payout, type Yes, KumiError, levelQueue, localDate, mayAnswer, onDate, outstandingCredit, promoOff, staffAlerts, type Db, type Owners } from "@kumi/core";
 import { seesChats } from "./chats.ts";
 import { seesMoney } from "./receipts.ts";
-import { planLines, saidIn, shortSummary } from "./changes.ts";
+import { planLines, saidIn, shortSummary, undoWhy } from "./changes.ts";
 import { gettingStartedView } from "./getting_started.ts";
 import { setting } from "@kumi/core";
 
@@ -41,12 +41,23 @@ const NEXT_HOURS = 4, NEXT_LIST = 8;
 const OWED_DAYS = 30, REFUND_DAYS = 30, REFUND_TILE_DAYS = 7, OWED_LIST = 50, REFUND_LIST = 20, CREDIT_LIST = 10, PAYOUT_LIST = 10;
 
 export type NeedKind = "approvals" | "owed" | "disputes" | "levels" | "questions" | "cover" | "failed" | "alerts";
-export interface Need { kind: NeedKind; count: number; href: string; items: { text: string | null; sub?: string | null; at?: string | null; cents?: number | null; href?: string | null }[] }
+/** A row of a need, and what can be done about it on Today itself: answering an ask (`ask`, with who said yes so far
+ *  under the club's second-yes rule), taking a payment at the desk (`pay`), or a change to preview (`act`, a cover with
+ *  the coach the server suggests first, and the others in `others`). Each goes through the same preview and confirm as
+ *  on its own page. */
+export type NeedItem = { text: string | null; sub?: string | null; at?: string | null; cents?: number | null; href?: string | null;
+  ask?: { id: string; needed: number; yeses: { name: string | null; me: boolean }[]; undo: string | null };
+  pay?: { kind: "booking" | "place"; id: string; location_id: string };
+  act?: { action: string; input: Record<string, unknown>; label: string };
+  others?: { label: string; why: string; input: Record<string, unknown> }[] };
+export interface Need { kind: NeedKind; count: number; href: string; items: NeedItem[] }
 
-export function todayRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Context<any>) => Lang, r: Reader) {
+export function todayRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Context<any>) => Lang, r: Reader, clock: () => Date = () => new Date()) {
   const app = new Hono();
   const clubTz = async () => (await db.selectFrom("club").select("time_zone").executeTakeFirstOrThrow()).time_zone;
 
+  /** The words a change carried (a note, a reason someone typed), not a code picked from a list ("fault"). */
+  const ownWords = (input: unknown) => { const w = saidIn(input); return w && !/^[a-z_]+$/.test(w) ? w : null; };
   /** What one reader reads, worked out once per request. */
   async function lens(id: string) {
     const reach = await r.reach(id), roles = await r.roles(id), reads = (area: string) => reach.all || reach.areas.includes(area);
@@ -145,15 +156,18 @@ export function todayRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Conte
 
     // Asks waiting for this person's yes.
     const asks = await waitingFor(id, now);
+    const nameOf = namer(o);
     if (asks.length) out.push({ kind: "approvals", count: asks.length, href: "/approvals",
-      items: full ? asks.slice(0, LIST).map((x) => { const v = askView(x, l, o); return { text: v.summary ?? v.title, sub: v.by, at: v.asked_at.toISOString() }; }) : [] });
+      items: full ? await Promise.all(asks.slice(0, LIST).map(async (x) => { const v = askView(x, l, o), y = await yesView(x, id, nameOf);
+        return { text: v.summary ?? v.title, sub: v.by, at: v.asked_at.toISOString(), ask: { id: x.id, needed: y.needed, yeses: y.yeses.map((z) => ({ name: z.name, me: z.me })), undo: v.undo } }; })) : [] });
 
     // Money owed at the desk on today's courts and today's program dates (what the Schedule and Bookings mark unpaid).
     if (o.owedSeen) {
       const rows = await owedBetween(from, to);
       if (rows.length) out.push({ kind: "owed", count: rows.length, href: "/bookings?status=unpaid",
         items: full ? rows.slice(0, LIST).map((x) => ({ text: o.people ? x.who : null, sub: x.kind === "booking" ? `${hm(x.at)} · ${x.court} · ${x.code}` : `${hm(x.at)} · ${x.program}`,
-          cents: x.cents, at: x.at.toISOString(), href: x.kind === "place" && o.reads("programs") ? `/sessions/${x.session_id}` : null })) : [] });
+          cents: x.cents, at: x.at.toISOString(), href: x.kind === "place" && o.reads("programs") ? `/sessions/${x.session_id}` : null,
+          pay: { kind: x.kind, id: x.id, location_id: x.location_id } })) : [] });
     }
 
     // Scores the players disagree on, and level reviews (asked for, or a level that moved a lot).
@@ -171,23 +185,40 @@ export function todayRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Conte
       if (Number(q.n)) out.push({ kind: "questions", count: Number(q.n), href: "/questions", items: [] });
     }
 
-    // A coach off when they're down to run a program date or a lesson in the next week: someone else has to cover it.
+    // A program date in the next week whose coach is off (or that has none while its other dates do), with the coach the
+    // server suggests to cover it (core coach_day.ts: free then, fits its level or kind), and a lesson whose coach is off
+    // (a lesson keeps its coach's price, so it's handled on Bookings).
     if (o.reach.all || o.reach.custom.includes("coaches") || o.reach.custom.includes("programs")) {
       const until = new Date(now.getTime() + COVER_DAYS * 86400_000);
-      const dates = await db.selectFrom("session").innerJoin("program", "program.id", "session.program_id").leftJoin("person", "person.id", "session.coach_id")
-        .select(["session.id", "session.program_id", "session.starts_at", "program.name", "person.display_name"])
-        .where("session.coach_id", "is not", null).where("session.status", "!=", "cancelled").where("session.starts_at", ">=", now).where("session.starts_at", "<", until)
-        .where(sql<boolean>`EXISTS (SELECT 1 FROM coach_time_off o WHERE o.active AND o.coach_id = session.coach_id AND o.during && tstzrange(session.starts_at, session.ends_at))`).orderBy("session.starts_at").execute();
+      const dates = await datesNeedingCover(db, now, until);
       const lessons = await db.selectFrom("booking").innerJoin("court_time", "court_time.booking_id", "booking.id").leftJoin("person", "person.id", "booking.coach_id")
         .select(["booking.id", "booking.code", "person.display_name", sql<Date>`lower(court_time.during)`.as("s")])
         .where("booking.kind", "=", "lesson").where("booking.status", "=", "confirmed").where("court_time.active", "=", true)
         .where(sql<boolean>`lower(court_time.during) >= ${now} AND lower(court_time.during) < ${until}`)
         .where(sql<boolean>`EXISTS (SELECT 1 FROM coach_time_off o WHERE o.active AND o.coach_id = booking.coach_id AND o.during && court_time.during)`).execute();
-      const rows = [...dates.map((x) => ({ at: new Date(x.starts_at), text: x.name, sub: o.people ? x.display_name : null, href: `/sessions/${x.id}` })),
-        ...lessons.map((x) => ({ at: new Date(x.s), text: t(l, "ui.today_lesson", { code: x.code }), sub: o.people ? x.display_name : null, href: o.reads("bookings") ? "/bookings" : null }))]
-        .sort((a, b) => a.at.getTime() - b.at.getTime());
-      if (rows.length) out.push({ kind: "cover", count: rows.length, href: "/coaches",
-        items: full ? rows.slice(0, LIST).map((x) => ({ text: x.text, sub: [`${day(x.at)} ${hm(x.at)}`, x.sub].filter(Boolean).join(" · "), href: x.href, at: x.at.toISOString() })) : [] });
+      const today = localDate(now, tz), at = (d: Date) => localDate(d, tz) === today ? hm(d) : `${day(d)} ${hm(d)}`;
+      const count = dates.length + lessons.length;
+      if (count) {
+        const items: NeedItem[] = [];
+        if (full) {
+          for (const d of dates.slice(0, LIST)) {
+            const kind = t(l, `kind.${d.kind}` as Key), when = at(d.start), off = o.people ? d.coach : null;
+            const [best, ...rest] = await coverSuggestions(db, d.session_id, now);
+            const head = d.why === "off" && off ? t(l, "ui.cover_off", { coach: off }) : t(l, d.why === "off" ? "ui.cover_off_someone" : "ui.cover_none", { program: d.program, when });
+            const players = d.players ? t(l, "count.cover_players_told", { count: d.players }) : "";
+            items.push(best ? {
+              text: `${head} ${o.people ? t(l, "ui.cover_can", { coach: best.name, when, kind, program: d.program }) : t(l, "ui.cover_can_someone")}`,
+              sub: [o.people ? best.why[l] : null, players].filter(Boolean).join(" "), at: d.start.toISOString(), href: o.reads("programs") ? `/sessions/${d.session_id}` : null,
+              act: { action: "session.cover", input: { session_id: d.session_id, coach_id: best.coach_id }, label: o.people ? t(l, "ui.cover_approve", { coach: best.name }) : t(l, "ui.cover_approve_suggested") },
+              others: o.people ? rest.slice(0, LIST).map((x) => ({ label: t(l, "ui.cover_approve", { coach: x.name }), why: x.why[l], input: { session_id: d.session_id, coach_id: x.coach_id } })) : [],
+            } : { text: `${head} ${t(l, "ui.cover_nobody", { when, program: d.program })}`, sub: null, at: d.start.toISOString(), href: o.reads("programs") ? `/programs/${d.program_id}` : null });
+          }
+          for (const x of lessons.slice(0, Math.max(0, LIST - items.length)))
+            items.push({ text: t(l, "ui.today_lesson", { code: x.code }), sub: [`${day(new Date(x.s))} ${hm(new Date(x.s))}`, o.people ? x.display_name : null].filter(Boolean).join(" · "),
+              href: o.reads("bookings") ? "/bookings" : null, at: new Date(x.s).toISOString() });
+        }
+        out.push({ kind: "cover", count, href: "/coaches", items });
+      }
     }
 
     // Card charges that failed in the last week and haven't been paid since, for the club's money people.
@@ -245,19 +276,24 @@ export function todayRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Conte
     }
     if (o.reads("programs")) counts.places = await n(db.selectFrom("enrolment").select((eb) => eb.fn.countAll<string>().as("n")).where("created_at", ">=", at).where("status", "in", ["booked", "attended"]));
     if (o.desk) counts.answered = await n(db.selectFrom("question_message").select((eb) => eb.fn.countAll<string>().as("n")).where("side", "=", "club").where("created_at", ">=", at));
-    let changes: { id: string; summary: string; rest: string | null; by: string; at: Date }[] | null = null, more = 0;
+    let changes: { id: string; summary: string; rest: string | null; by: string; at: Date; why: string | null; can_undo: boolean; no_undo: string | null; undone: boolean }[] | null = null, more = 0;
     if ((await decide(db, "changes.view", { personId: id, at: now })).mode === "allow") {
       const chats = await seesChats(db, id);
       const rows = await db.selectFrom("action_run").leftJoin("person", "person.id", "action_run.actor_person_id").leftJoin("support_grant", "support_grant.id", "action_run.support_grant_id")
-        .select(["action_run.id", "action_run.action", "action_run.plan", "action_run.applied_at", "person.display_name", "support_grant.name as support_name"])
-        .where("action_run.status", "=", "applied").where("action_run.applied_at", ">=", at).where("action_run.action", "not in", PLUGIN_OWN)
+        .select(["action_run.id", "action_run.action", "action_run.plan", "action_run.input", "action_run.status", "action_run.undo_kind", "action_run.undo_until", "action_run.applied_at",
+          "person.display_name", "support_grant.name as support_name"])
+        .where("action_run.status", "in", ["applied", "undone"]).where("action_run.applied_at", ">=", at).where("action_run.action", "not in", PLUGIN_OWN)
         .$if(!chats, (q) => q.where("action_run.action", "not like", "chat.%"))
         .orderBy("action_run.applied_at", "desc").limit(SINCE_LIST).execute();
-      const all = await n(db.selectFrom("action_run").select((eb) => eb.fn.countAll<string>().as("n")).where("status", "=", "applied").where("applied_at", ">=", at).where("action", "not in", PLUGIN_OWN)
+      const all = await n(db.selectFrom("action_run").select((eb) => eb.fn.countAll<string>().as("n")).where("status", "in", ["applied", "undone"]).where("applied_at", ">=", at).where("action", "not in", PLUGIN_OWN)
         .$if(!chats, (q) => q.where("action", "not like", "chat.%")));
       more = Math.max(0, all - rows.length);
       changes = rows.map((x) => ({ id: x.id, ...shortSummary((x.plan as { summary?: Record<Lang, string> })?.summary?.[l] ?? x.action, l), at: x.applied_at!,
-        by: x.support_name ? t(l, "ui.support_by", { name: x.support_name }) : x.display_name ?? productName() }));
+        by: x.support_name ? t(l, "ui.support_by", { name: x.support_name }) : x.display_name ?? productName(),
+        // Why it was made, in the words it carried (a reason, a note), and whether it can be taken back from here (the
+        // Changes page's rule: Undo previews first, and needs the same permission as the change).
+        why: o.people ? ownWords(x.input) : null, undone: x.status === "undone",
+        can_undo: x.status === "applied" && undoWhy(x, l, now) === null, no_undo: x.status === "applied" ? undoWhy(x, l, now) : null }));
     }
     return { from: at, counts, changes, more };
   }
@@ -265,7 +301,7 @@ export function todayRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Conte
   // ---- The menu's counts: how many asks wait for this person, questions wait, things on Today need someone, and
   // scores are disputed. One small read the menu repeats every minute and on each page change.
   app.get("/staff/counts", async (c) => {
-    const id = me(c)!.id, o = await lens(id), now = new Date();
+    const id = me(c)!.id, o = await lens(id), now = clock();
     if (o.coachOnly) return c.json({ approvals: 0, questions: 0, today: 0, disputes: 0, moving: false });
     const ns = await needs(id, o, lang(c), now, false), of = (k: NeedKind) => ns.find((x) => x.kind === k)?.count ?? 0;
     // Whether the menu offers "Moving in" (the guided move, MoveSteps): until the move is marked finished, while the
@@ -318,12 +354,14 @@ export function todayRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Conte
   const startedFor = async (l: Lang) => { if (demoMode()) return null; const g = await gettingStartedView(db, l); return g.hidden_at ? null : g; };
 
   app.get("/staff/today", async (c) => {
-    const id = me(c)!.id, o = await lens(id), now = new Date(), l = lang(c);
+    const id = me(c)!.id, o = await lens(id), now = clock(), l = lang(c);
     // Since the last look the app remembers, kept to the last three days; the start of yesterday evening when there's none.
     const asked = new Date(c.req.query("since") ?? ""), floor = new Date(now.getTime() - SINCE_MAX_HOURS * 3600_000);
     const at = isNaN(asked.getTime()) ? new Date(now.getTime() - 12 * 3600_000) : asked < floor ? floor : asked > now ? now : asked;
     return c.json({ now, time_zone: await clubTz(), people: o.people, needs: o.coachOnly ? [] : await needs(id, o, l, now, true),
       takings: o.money ? await takings(now) : null, since: await since(id, o, l, at, now), next: !o.coachOnly && o.reads("bookings") ? await nowNext(o, l, now) : null,
+      // Each court now, by location (core coach_day.ts courtsNow), for those who read bookings.
+      courts: !o.coachOnly && o.reads("bookings") ? await courtsNow(db, now, { people: o.people }) : null,
       // A new club's steps (getting_started.ts), for the owner and managers, until they put it away.
       getting_started: o.boss ? await startedFor(l) : null });
   });
@@ -332,7 +370,7 @@ export function todayRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Conte
   // people only (the same check as Reports' money reads). What's owed is the Today list over the last weeks, each with
   // what the desk's record-payment actions need; names (and links to people) only for those who read people.
   app.get("/staff/money", async (c) => {
-    const id = me(c)!.id, o = await lens(id), now = new Date();
+    const id = me(c)!.id, o = await lens(id), now = clock();
     if (!o.money) throw new KumiError("error.staff_only", {}, 403);
     const tz = await clubTz(), today = localDate(now, tz), to = onDate(today, "24:00", tz);
     const day = (n: number) => onDate(localDate(new Date(now.getTime() - n * 86400_000), tz), "00:00", tz);
@@ -378,7 +416,7 @@ export function todayRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Conte
   // ---- Approvals: every ask waiting for this person's yes (who asked, what it changes, when the ask runs out); the asks
   // they made themselves still waiting for someone else's; and the asks of theirs or answered by them in the last week.
   app.get("/staff/approvals", async (c) => {
-    const id = me(c)!.id, o = await lens(id), now = new Date(), l = lang(c), nameOf = namer(o);
+    const id = me(c)!.id, o = await lens(id), now = clock(), l = lang(c), nameOf = namer(o);
     // An ask still waiting for a second yes that nobody left can give (a role taken away since) says so, not just expires.
     const view = async (x: Parameters<typeof askView>[0] & { yeses: unknown; yeses_needed: number; location_id: string | null; actor_person_id: string | null; status?: string }) => ({
       ...askView(x, l, o), ...await yesView(x, id, nameOf),
