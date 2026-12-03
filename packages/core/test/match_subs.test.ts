@@ -83,7 +83,7 @@ test("a friend takes my place before the deadline: they pay, the place is theirs
   assert.ok((await seat("Ann")).removed_at);
   assert.deepEqual([(await seat("Fay")).replaces, (await seat("Fay")).held_until], [null, null]);
   assert.equal(await back("Ann"), 1500);
-  assert.equal((await playerRecord(db, [people.Ann!])).get(people.Ann!)?.late_leaves ?? 0, 0);   // not a late cancellation
+  assert.equal((await playerRecord(db, [people.Ann!], NOW)).get(people.Ann!)?.late_leaves ?? 0, 0);   // not a late cancellation
   await processOutbox(db, messageHandlers);
   assert.equal((await email("Fay", "match_place_offered")).body, "Ann can't make the match on Court 1, Wed, Dec 2, 6:00 PM, and asked you to take their place. Pay $15.00 in the app and it's yours.");
   assert.deepEqual(await email("Ann", "match_place_handed"), { subject: "Fay took your place: Court 1, Wed, Dec 2, 6:00 PM",
@@ -124,7 +124,7 @@ test("backing out after the deadline: the club's quarter now, the desk hears onc
   assert.equal(l.plan.summary.en, "Say you can't make the match on Court 1, Wed, Dec 2, 6:00 PM. It's past the deadline, so it counts as a late cancellation: you get $3.75 back now, "
     + "or $3.75 in all if the club fills your place with a paying player. If you find a player to take your place instead, you get $7.50 back and it isn't a late cancellation.");
   assert.equal(await back("Eve"), 375);
-  assert.equal((await playerRecord(db, [people.Eve!])).get(people.Eve!)!.late_leaves, 1);
+  assert.equal((await playerRecord(db, [people.Eve!], LATE)).get(people.Eve!)!.late_leaves, 1);
   await processOutbox(db, messageHandlers);
   assert.deepEqual(await email("Robin", "match_late_cancel_staff"), { subject: "Late cancellation: Court 1, Wed, Dec 2, 6:00 PM",
     body: "Eve can't make the match on Court 1, Wed, Dec 2, 6:00 PM, after the deadline, so a place is empty. Open it in the app or give it to someone on the Schedule." });

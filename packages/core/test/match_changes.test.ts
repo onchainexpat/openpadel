@@ -87,7 +87,7 @@ test("can't make it: before the deadline it all comes back at once and the place
   const late = at("2026-12-01", "19:00");
   const d = await run(db, "booking.leave", { booking_id: match, person_id: people.Dee }, as("Dee"), { now: late });
   assert.match(d.plan.summary.en, /It's past the deadline, so it counts as a late cancellation: you get \$0\.00 back now, or \$15\.00 in all if the club fills your place with a paying player\./);
-  assert.equal((await playerRecord(db, [people.Dee!])).get(people.Dee!)!.late_leaves, 1);
+  assert.equal((await playerRecord(db, [people.Dee!], late)).get(people.Dee!)!.late_leaves, 1);
 
   assert.equal((await seat("Dee")).removed_at, null);   // the place stays Dee's, and so does the money
   assert.equal((await db.selectFrom("refund").innerJoin("payment", "payment.id", "refund.payment_id").select("refund.id").where("payment.booking_player_id", "=", (await seat("Dee")).id).execute()).length, 0);
@@ -108,7 +108,7 @@ test("running late tells the others; the host marks who didn't come, and it goes
   await rejects(plan(db, "booking.mark_no_show", { booking_player_id: (await seat("Eve")).id }, as("Cal"), { now: at("2026-12-02", "20:00") }), "error.forbidden_reason");
   const n = await run(db, "booking.mark_no_show", { booking_player_id: (await seat("Eve")).id }, as("Hal"), { now: at("2026-12-02", "20:00") });
   assert.equal(n.plan.summary.en, "Mark Eve as not having come to the match on Court 1, Wed, Dec 2, 6:00 PM. It goes on their record for 90 days, and they're told.");
-  assert.deepEqual((await playerRecord(db, [people.Eve!])).get(people.Eve!), { no_shows: 1, late_leaves: 0 });
+  assert.deepEqual((await playerRecord(db, [people.Eve!], at("2026-12-02", "20:00"))).get(people.Eve!), { no_shows: 1, late_leaves: 0 });
   await processOutbox(db, messageHandlers);
   assert.equal((await inbox("Hal", "match_running_late")).body, "Cal is running about 10 minutes late for Court 1, Wed, Dec 2, 6:00 PM.");
   assert.equal((await db.selectFrom("outbound_message").select("id").where("person_id", "=", people.Cal!).where("kind", "=", "match_running_late").execute()).length, 0);   // not to Cal
