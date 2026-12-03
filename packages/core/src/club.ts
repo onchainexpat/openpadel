@@ -59,6 +59,7 @@ const endOnce = (t: Text): Text => ({ en: t.en.replace(/\.\.$/, "."), es: t.es.r
 function shownValue(field: string, v: unknown, currency: string): Text | string | null {
   if (v === undefined || ["about", "translations", "two_factor"].includes(field)) return null;
   if (field === "assistant_name" && (v === null || v === "")) return both("plan.assistant_name_default", { name: productName() });
+  if (field === "no_show_after_minutes") return v === null ? both("plan.value_rule_off") : both("ui.minutes", { count: Number(v) });
   if (v === null || v === "" || (Array.isArray(v) && !v.length)) return both("plan.value_none");
   if (field === "coming_from" && typeof v === "string") return both(`preset.name_${comingFrom(v)}` as Key);
   if (field === "phone" && typeof v === "string") return clubPhoneShown(v);
@@ -182,6 +183,9 @@ export const clubUpdate = defineAction({
     program_decide_hours: z.optional(z.number().check(z.int(), z.minimum(1), z.maximum(336), z.describe("A program's minimum is decided this many hours before its first date, unless it sets its own."))),
     program_heads_up_hours: z.optional(z.number().check(z.int(), z.minimum(0), z.maximum(336), z.describe("Staff hear this many hours before that decision if a program is short (0: no heads-up)."))),
     // A level a player brings from another app above this waits for staff (level_import.ts); at or below it, it starts.
+    // The no-show rule (coach_day.ts): anyone nobody marked as here this many minutes after a session or lesson starts is
+    // marked as not having come, by the club, and told. null: off. It never moves money.
+    no_show_after_minutes: z.optional(z.nullable(z.number().check(z.int(), z.minimum(5), z.maximum(120), z.describe("The no-show rule: anyone nobody marked as here this many minutes after a session or lesson starts is marked as not having come (and told), by the club, undoable. It never moves money. null: off.")))),
     level_import_line: z.optional(z.number().check(z.minimum(0), z.maximum(7), z.describe("A level a player brings from another app above this waits for staff to check."))),
     // What staff and members call the club's assistant: the button reads "Ask {assistant}". null: the install's name
     // (openPadel, or Kumi on the hosted service).

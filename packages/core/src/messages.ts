@@ -762,6 +762,19 @@ const composers: Record<string, (c: Ctx, p: any) => Promise<Draft[]>> = {
   async "question.assigned"(_c, p: { question_id: string; to: string; by: string; person: string; question: string }) {
     return [{ to: p.to, kind: "question_assigned_staff", params: { by: p.by, person: p.person, question: p.question }, purpose: "staff" as const, essential: false, email: false, link: `/questions/${p.question_id}` }];
   },
+  // Someone else covers a program date (session.cover): each player hears who runs it now, the way they chose, and
+  // so does the coach who takes it.
+  async "session.covered"({ db, tz }, p: { session_id: string; coach_id: string; was: string | null }) {
+    const s = await db.selectFrom("session").innerJoin("program", "program.id", "session.program_id").select(["session.starts_at", "program.name", "program.id as program_id"])
+      .where("session.id", "=", p.session_id).executeTakeFirst();
+    if (!s) return [];
+    const coach = (await db.selectFrom("person").select("display_name").where("id", "=", p.coach_id).executeTakeFirst())?.display_name ?? "";
+    const players = await db.selectFrom("enrolment").select("person_id").distinct().where("program_id", "=", s.program_id).where("status", "in", ["booked", "attended"])
+      .where((w) => w.or([w("session_id", "=", p.session_id), w("session_id", "is", null)])).execute();
+    const params = { program: s.name, when: when(new Date(s.starts_at), tz), coach };
+    return [...players.filter((x) => x.person_id !== p.coach_id).map((x) => ({ to: x.person_id, kind: "session_coach_changed", params, purpose: "account" as const, essential: false, email: true, link: "/places" })),
+      { to: p.coach_id, kind: "session_cover_staff", params, purpose: "staff" as const, essential: false, email: true, link: "/" }];
+  },
   async "attendance.no_show"(_c, p: { people: string[]; what: Text; when: Text; by: string }) {
     return p.people.map((to) => ({ to, kind: "attendance_no_show", params: { what: p.what, when: p.when, by: p.by }, purpose: "account" as const, essential: false, email: true, link: "/places" }));
   },
