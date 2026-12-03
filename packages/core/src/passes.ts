@@ -276,7 +276,7 @@ async function returnUse(ctx: ApplyCtx, pay: { person_id: string; booking_player
   if (!toCredit) await ctx.update("pass", use.pass_id, { uses_left: pass.uses_left + 1 });
   if (use.value_cents > 0) await post(ctx.trx, ctx.runId, "pass_use_back", toCredit ? "pass use back as club credit" : "pass use given back", [
     { account: await account(ctx.trx, "revenue", { revenueType: await revenueType(ctx.trx, pay) }), cents: use.value_cents },
-    { account: toCredit ? await account(ctx.trx, "member_credit", { personId: pay.person_id }) : await account(ctx.trx, "passes"), cents: -use.value_cents }]);
+    { account: toCredit ? await account(ctx.trx, "member_credit", { personId: pay.person_id }) : await account(ctx.trx, "passes"), cents: -use.value_cents }], { at: ctx.now });
   return toCredit;
 }
 /** A use that was waiting for a sub to pay is due: the pass's again (or club credit, the pass refunded meanwhile). */

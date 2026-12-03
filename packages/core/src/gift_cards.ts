@@ -193,7 +193,7 @@ export const giftCardRedeem = defineAction({
     await ctx.update("gift_card", id, { status: "redeemed", redeemed_by: i.person_id, redeemed_at: ctx.now });
     await post(ctx.trx, ctx.runId, "gift_card_redeemed", "gift card redeemed as club credit", [
       { account: await account(ctx.trx, "gift_cards"), cents: c.amount_cents },
-      { account: await account(ctx.trx, "member_credit", { personId: i.person_id }), cents: -c.amount_cents }]);
+      { account: await account(ctx.trx, "member_credit", { personId: i.person_id }), cents: -c.amount_cents }], { at: ctx.now });
     return { cents: c.amount_cents };
   },
 });

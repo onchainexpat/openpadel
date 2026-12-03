@@ -48,7 +48,7 @@ export async function recordAtDesk(ctx: ApplyCtx, o: { personId: string; cents: 
   await ctx.insert("payment", { id, person_id: o.personId, amount_cents: o.cents, method: o.method, provider: "none", provider_ref: null, status: "succeeded", ...o.link });
   await post(ctx.trx, ctx.runId, "payment", `${o.memo} paid at the desk (${o.method})${o.note ? `: ${o.note}` : ""}`, [
     { account: await deskAccount(ctx.trx, o.method), cents: o.cents },
-    { account: await account(ctx.trx, "revenue", { revenueType: o.revenue }), cents: -o.cents }]);
+    { account: await account(ctx.trx, "revenue", { revenueType: o.revenue }), cents: -o.cents }], { at: ctx.now });
   return id;
 }
 
@@ -100,7 +100,7 @@ export async function refundTo(ctx: ApplyCtx, paymentId: string, cents: number, 
     await ctx.insert("refund", { id, payment_id: paymentId, enrolment_id: o.enrolmentId ?? null, amount_cents: cents, destination: "credit", status: "sent" });
     await post(ctx.trx, ctx.runId, "credit_grant", pay.method === "credit" ? "back to club credit" : "refund as club credit", [
       { account: await account(ctx.trx, "revenue", { revenueType: await revenueType(ctx.trx, pay) }), cents },
-      { account: await account(ctx.trx, "member_credit", { personId: await creditee(ctx.trx, pay) }), cents: -cents }]);
+      { account: await account(ctx.trx, "member_credit", { personId: await creditee(ctx.trx, pay) }), cents: -cents }], { at: ctx.now });
     return { id, desk: false, credit: true, cents };
   }
   const id = uuidv7(), credit = pay.method === "credit" || Boolean(o.credit), desk = !credit && pay.provider === "none", status = o.status ?? "pending";
@@ -147,7 +147,7 @@ export async function refundDue(ctx: ApplyCtx, refundId: string) {
     await ctx.update("refund", refundId, { status: "sent" });
     await post(ctx.trx, ctx.runId, "credit_grant", "back to club credit", [
       { account: await account(ctx.trx, "revenue", { revenueType: await revenueType(ctx.trx, r) }), cents: r.amount_cents },
-      { account: await account(ctx.trx, "member_credit", { personId: await creditee(ctx.trx, r) }), cents: -r.amount_cents }]);
+      { account: await account(ctx.trx, "member_credit", { personId: await creditee(ctx.trx, r) }), cents: -r.amount_cents }], { at: ctx.now });
     return;
   }
   await ctx.update("refund", refundId, { status: "pending" });
@@ -199,7 +199,7 @@ export const refundGiveBack = defineAction({
     await ctx.update("refund", r.id, { status: "sent" });
     await post(ctx.trx, ctx.runId, "refund", `given back at the desk (${pay.method})`, [
       { account: await account(ctx.trx, "revenue", { revenueType: await revenueType(ctx.trx, pay) }), cents: r.amount_cents },
-      { account: await deskAccount(ctx.trx, pay.method), cents: -r.amount_cents }]);
+      { account: await deskAccount(ctx.trx, pay.method), cents: -r.amount_cents }], { at: ctx.now });
     return null;
   },
 });

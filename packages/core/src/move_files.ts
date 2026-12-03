@@ -407,7 +407,7 @@ export const moveCredit = defineAction({
       // A liability: credit given is a negative entry (credit.ts); the club took this money before, in the old system.
       await post(ctx.trx, ctx.runId, "brought_in", p.delta > 0 ? `club credit brought from ${from}` : `club credit from ${from} taken back (spent there)`, [
         { account: await account(ctx.trx, "member_credit", { personId: p.person_id }), cents: -p.delta },
-        { account: await account(ctx.trx, "brought_in"), cents: p.delta }]);
+        { account: await account(ctx.trx, "brought_in"), cents: p.delta }], { at: ctx.now });
     }
     return { people: d.people.length, cents: d.people.filter((p) => p.delta > 0).reduce((n, p) => n + p.delta, 0) };
   },

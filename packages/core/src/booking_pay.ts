@@ -830,14 +830,14 @@ export const bookingSettleShares = defineAction({
       const paymentId = uuidv7(), revenue = await account(ctx.trx, "revenue", { revenueType: b.kind === "lesson" ? "lessons" : "courts" });
       await ctx.insert("payment", { id: paymentId, person_id: b.organiser_id!, amount_cents: unpaid, method: "card", provider: paymentProvider().name, provider_ref: charge.ref,
         provider_account: organiserPay?.provider_account ?? null, status: "succeeded", booking_player_id: organiserPay!.bp });
-      await post(ctx.trx, ctx.runId, "payment", "court booking: unpaid shares", [{ account: await account(ctx.trx, "provider_clearing"), cents: unpaid }, { account: revenue, cents: -unpaid }]);
+      await post(ctx.trx, ctx.runId, "payment", "court booking: unpaid shares", [{ account: await account(ctx.trx, "provider_clearing"), cents: unpaid }, { account: revenue, cents: -unpaid }], { at: ctx.now });
       // The charge the provider already had for this one (asked again after a restore), refunded since: that money
       // went back, so it's recorded as gone back, and what it was for is owed at the desk again. Nobody is told:
       // after a restore the staff are putting things right, and the desk sees it owed.
       const back = Math.min(charge.refundedCents ?? 0, unpaid);
       if (back > 0) {
         await ctx.insert("refund", { id: uuidv7(), payment_id: paymentId, enrolment_id: null, amount_cents: back, destination: "card", status: "sent", provider_ref: charge.refundRef ?? null });
-        await post(ctx.trx, ctx.runId, "refund", "refund to card (before a restore)", [{ account: revenue, cents: back }, { account: await account(ctx.trx, "provider_clearing"), cents: -back }]);
+        await post(ctx.trx, ctx.runId, "refund", "refund to card (before a restore)", [{ account: revenue, cents: back }, { account: await account(ctx.trx, "provider_clearing"), cents: -back }], { at: ctx.now });
         await ctx.update("booking", b.id, { settled_at: ctx.now, balance_cents: back });
         return { charged: unpaid, refunded_before: back };
       }
