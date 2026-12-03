@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { readFileSync } from "node:fs";
-import { atLocal, checkManifestAtClub, exportData, localParts, manifestRows, messageHandlers, parseManifest, plan, processOutbox, run, runAsSystem, sendWhatsApp, sendWebhooks, uuidv7, verifyWebhookSignature,
+import { atLocal, checkManifestAtClub, exportData, localParts, manifestRows, messageHandlers, parseManifest, plan, processOutbox, quietUntil, run, runAsSystem, sendWhatsApp, sendWebhooks, uuidv7, verifyWebhookSignature,
   WHATSAPP_FORM, type Actor, type Db } from "@kumi/core";
 import { freshDb } from "../../../packages/core/test/helpers.ts";
 import { makeApp } from "../src/app.ts";
@@ -183,7 +183,7 @@ test("consent: messages are written only for a member who said yes and linked a 
   // Bea links a number but never says yes; Cy says yes but never links one.
   await db.insertInto("whatsapp_number").values({ person_id: people.Bea!, phone: BEA }).execute();
   assert.equal((await say("Cy", true)).status, 200);
-  const when = new Date(Date.now() + 3 * 864e5);
+  const in3 = localParts(new Date(Date.now() + 3 * 864e5), TZ), when = atLocal(in3.y, in3.m, in3.d, 10, TZ);   // 10 AM, when the courts are open
   const b = ((await run(db, "booking.create", { court_id: court, starts_at: when.toISOString(), minutes: 60, person_id: people.Ann }, owner)).result as any).booking_id;
   for (const who of ["Bea", "Cy"]) await run(db, "booking.add_player", { booking_id: b, person_id: people[who] }, owner);
   await run(db, "booking.cancel", { booking_id: b }, owner);
@@ -220,7 +220,10 @@ test("consent: messages are written only for a member who said yes and linked a 
 test("quiet hours: what can wait waits them out, essential goes, and what's stale is dropped", async () => {
   const before = (await handed()).length;
   const can = await waitingMessage(people.Ann!), must = await waitingMessage(people.Ann!, { essential: true }), stale = await waitingMessage(people.Ann!, { stale: new Date(Date.now() - 1000) });
-  const night = nextAt(23);
+  // A night soon enough that a message written now is still under a day old the morning after: now, if it's night
+  // already; else tonight at 11:30. (The next 11:30 PM from 0:30 or 11:45 PM is a day on, and the morning after that
+  // too late: the message would be dropped as too old.)
+  const night = quietUntil(new Date(), TZ) ? new Date() : nextAt(23);
   const r = await sendWhatsApp(db, { now: night });
   assert.deepEqual([r.handed, r.dropped, r.waiting], [1, 1, 1]);
   const rows = await db.selectFrom("outbound_message").select(["id", "status", "send_after", "failure"]).where("id", "in", [can, must, stale]).execute();
@@ -234,7 +237,7 @@ test("quiet hours: what can wait waits them out, essential goes, and what's stal
   assert.equal(essential[0]!.json.data.send_before, null, "an essential message may go whenever");
   // In the day it goes, and the plugin is told not to send it after quiet hours start.
   const day = nextAt(12);
-  assert.equal((await sendWhatsApp(db, { now: new Date(Math.max(day.getTime(), by(can).send_after.getTime() + 1000)) })).handed, 1);
+  assert.equal((await sendWhatsApp(db, { now: new Date(Math.max(day.getTime(), by(can).send_after.getTime())) })).handed, 1);
   const last = (await handed()).at(-1)!;
   assert.equal(localParts(new Date(last.json.data.send_before), TZ).h, 21);
 });
