@@ -117,12 +117,12 @@ export async function rosterNotes(db: Db | Trx, kind: CoachItemKind, id: string,
 
 // ---- Cover ----
 /** Program dates between `from` and `to` that want someone to cover them: their coach is off then (time off), or they
- *  have no coach while the program's other dates have one. Only dates still on, of programs that are published. */
+ *  have no coach while the program's other dates have one. Only dates still on, of programs not cancelled. */
 export async function datesNeedingCover(db: Db | Trx, from: Date, to: Date) {
   const rows = await db.selectFrom("session").innerJoin("program", "program.id", "session.program_id").leftJoin("person", "person.id", "session.coach_id")
     .select(["session.id", "session.program_id", "session.starts_at", "session.ends_at", "session.coach_id", "program.name", "program.kind", "program.location_id", "person.display_name as coach"])
     .select(sql<boolean>`session.coach_id IS NOT NULL AND EXISTS (SELECT 1 FROM coach_time_off o WHERE o.active AND o.coach_id = session.coach_id AND o.during && tstzrange(session.starts_at, session.ends_at))`.as("off"))
-    .where("session.status", "!=", "cancelled").where("program.status", "=", "published").where("session.ends_at", ">", from).where("session.starts_at", "<", to)
+    .where("session.status", "!=", "cancelled").where("program.status", "!=", "cancelled").where("session.ends_at", ">", from).where("session.starts_at", "<", to)
     .where((eb) => eb.or([
       sql<boolean>`EXISTS (SELECT 1 FROM coach_time_off o WHERE o.active AND o.coach_id = session.coach_id AND o.during && tstzrange(session.starts_at, session.ends_at))`,
       eb.and([eb("session.coach_id", "is", null), sql<boolean>`EXISTS (SELECT 1 FROM session o WHERE o.program_id = session.program_id AND o.id <> session.id AND o.coach_id IS NOT NULL AND o.status <> 'cancelled')`]),

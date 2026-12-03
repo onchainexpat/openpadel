@@ -82,8 +82,8 @@ test("the owner's Today has every need, with names, the takings and the changes 
   assert.equal(need("owed").items[0].cents, 4000);
   assert.equal(need("owed").href, "/bookings?status=unpaid");
   assert.equal(need("failed").items[0].text, "Annabel");
-  assert.equal(need("cover").items[0].text, "Volley drills");
-  assert.match(need("cover").items[0].sub, /Cora/);
+  // Cora is off and no other coach fits it (0.11: the need suggests one when someone does).
+  assert.match(need("cover").items[0].text, /^Cora is off\. Nobody free fits Volley drills, .+: choose someone on its page\.$/);
   assert.equal(need("approvals").items[0].sub, "Orinoco");
   assert.ok(r.json.takings, "the owner reads the money");
   assert.ok(Array.isArray(r.json.since.changes), "the owner reads Changes, so sees them");

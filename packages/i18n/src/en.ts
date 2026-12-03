@@ -6844,7 +6844,7 @@ export const en = {
   "ui.cover_can_someone": "Another coach is free and fits it.",
   "ui.cover_approve": "Approve {coach}",
   "ui.cover_approve_suggested": "Approve the suggestion",
-  "ui.cover_nobody": "Nobody free fits it: choose someone on its page.",
+  "ui.cover_nobody": "Nobody free fits {program}, {when}: choose someone on its page.",
   "count.cover_players_told": { one: "The 1 player gets one message.", other: "The {count} players get one message each." },
   "ui.cover_other_options": "Other options",
   "ui.cover_choose_other": "Choose someone else on its page",

@@ -1234,6 +1234,21 @@ Its preview reads: "Remove this time off for {name}. Lessons can be booked then 
 openpadel coach time-off-remove --time-off-id <id>
 ```
 
+#### openpadel coach time-off-request
+
+Ask for time off. Who may: owner, manager, front desk, coach (their own, with approval).
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--person` | person: a name or an id | needed |  |
+| `--from` | date YYYY-MM-DD | needed |  |
+| `--to` | date YYYY-MM-DD | needed |  |
+| `--note` | text |  |  |
+
+```
+openpadel coach time-off-request --person "Maria Lopez" --from 2026-11-20 --to 2026-11-20
+```
+
 ### competition
 
 #### openpadel competition draw
@@ -3438,6 +3453,21 @@ Its preview reads: "Add {name} on {when}, on {courts}."
 
 ```
 openpadel session add --program "Tuesday drills" --starts-at "2026-11-20 18:00" --ends-at "2026-11-20 18:00" --courts "Court 1,Court 2"
+```
+
+#### openpadel session cover
+
+Cover a date with another coach. Who may: owner, manager, front desk.
+
+Its preview reads: "{coach} runs {program}, {when}, in place of {was}. {told}"
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--session-id` | id | needed |  |
+| `--coach` | coach: a name or an id | needed | The coach who runs the date instead (coverSuggestions names who's free and fits). |
+
+```
+openpadel session cover --session-id <id> --coach "Ana Ruiz"
 ```
 
 #### openpadel session set-coach

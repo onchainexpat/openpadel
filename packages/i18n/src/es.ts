@@ -6844,7 +6844,7 @@ export const es: { [K in keyof typeof en]: Message } = {
   "ui.cover_can_someone": "Hay otra persona del equipo disponible que encaja.",
   "ui.cover_approve": "Aprobar a {coach}",
   "ui.cover_approve_suggested": "Aprobar la sugerencia",
-  "ui.cover_nobody": "No hay nadie disponible que encaje: elige a alguien en su página.",
+  "ui.cover_nobody": "No hay nadie disponible que encaje con {program}, {when}: elige a alguien en su página.",
   "count.cover_players_told": { one: "La persona inscrita recibe un mensaje.", other: "Las {count} personas inscritas reciben un mensaje cada una.", many: "Las {count} personas inscritas reciben un mensaje cada una." },
   "ui.cover_other_options": "Otras opciones",
   "ui.cover_choose_other": "Elige a otra persona en su página",

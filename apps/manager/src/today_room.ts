@@ -28,8 +28,8 @@ export function courtWords(c: CourtTile, clock: (iso: string) => string, t: T): 
 /** The header's chips (WebToday): asks waiting for this person's yes, levels to review, members' messages for staff;
  *  each only when there are some, linking where they're answered. */
 export function chipsOf(needs: { kind: string; count: number; href: string }[]) {
-  const chip = (kind: string, key: string) => { const n = needs.find((x) => x.kind === kind); return n && n.count ? [{ key, count: n.count, href: n.href }] : []; };
-  return [...chip("approvals", "count.today_chip_approvals"), ...chip("levels", "count.today_chip_levels"), ...chip("questions", "count.today_chip_questions")];
+  const chip = (kind: "approvals" | "levels" | "questions") => { const n = needs.find((x) => x.kind === kind); return n && n.count ? [{ kind, count: n.count, href: n.href }] : []; };
+  return [...chip("approvals"), ...chip("levels"), ...chip("questions")];
 }
 
 /** Whether a row of a need has something to do right there (an ask to answer, a payment to take, a change to preview). */

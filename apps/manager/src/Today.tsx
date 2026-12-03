@@ -84,7 +84,7 @@ export function Today() {
     <main class="wide today">
       <div class="page-head"><h1>{label("ui.nav_today")}</h1><span class="meta">{at(v.now, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span></div>
       <p class="meta">{t("ui.today_lead")}</p>
-      {chips.length > 0 && <div class="chips today-chips">{chips.map((c) => <a class="count-chip" href={c.href}>{t(c.key as Key, { count: c.count })}</a>)}</div>}
+      {chips.length > 0 && <div class="chips today-chips">{chips.map((c) => <a class="count-chip" href={c.href}>{t(`count.today_chip_${c.kind}`, { count: c.count })}</a>)}</div>}
       {askOn && <AskToday />}
       {v.getting_started && <GettingStarted g={v.getting_started} preview={preview} />}
       {locs.length > 1 && <div class="seg-toggle today-locs" role="group" aria-label={t("ui.location")}>
@@ -181,7 +181,7 @@ function NeedRow({ x, money, preview, reload, said }: { x: Item; money: (c: numb
     <span>{x.href ? <a href={x.href}>{words}</a> : words}{yes && <span class="meta need-yes"> {yes}</span>}</span>
     {inPlace(x) && <span class="need-acts">
       {x.ask && <button type="button" class="small primary" onClick={() => setAsking(true)}>{t("ui.approve")}</button>}
-      {x.act && mayDo(x.act.action) && <button type="button" class="small primary" onClick={() => preview(x.act!.action, x.act!.input)}>{x.act.label}</button>}
+      {x.act && x.act.action === "session.cover" && mayDo("session.cover") && <button type="button" class="small primary" onClick={() => preview(x.act!.action, x.act!.input)}>{x.act.label}</button>}
       {x.act && x.others && (x.others.length > 0 || x.href) && <button type="button" class="small" aria-expanded={others} onClick={() => setOthers(!others)}>{t("ui.cover_other_options")}</button>}
       {pay && !paying && <button type="button" class="small" onClick={() => setPaying(true)}>{t("ui.record_payment")}</button>}
     </span>}

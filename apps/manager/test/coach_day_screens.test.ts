@@ -52,7 +52,7 @@ test("courts right now: in use, a walk-in, a program date, blocked with its reas
 
 test("Today's header chips link to what's waiting, an ask says whose yes it waits for, and a need row knows if it has a button", () => {
   const needs = [{ kind: "approvals", count: 3, href: "/approvals" }, { kind: "owed", count: 2, href: "/bookings" }, { kind: "levels", count: 5, href: "/levels" }, { kind: "questions", count: 0, href: "/questions" }];
-  assert.deepEqual(chipsOf(needs).map((c) => [t(c.key, { count: c.count }), c.href]), [["3 approvals waiting", "/approvals"], ["5 level reviews", "/levels"]]);
+  assert.deepEqual(chipsOf(needs).map((c) => [t(`count.today_chip_${c.kind}`, { count: c.count }), c.href]), [["3 approvals waiting", "/approvals"], ["5 level reviews", "/levels"]]);
   assert.equal(yesLine({ needed: 1, yeses: [] }, t), null);
   assert.equal(yesLine({ needed: 2, yeses: [{ name: "Jordan", me: false }] }, t), "Jordan said yes · you'd be the second yes");
   assert.equal(yesLine({ needed: 2, yeses: [{ name: "Jordan", me: false }] }, say("es")), "Jordan dijo que sí · tu sí sería el segundo");
