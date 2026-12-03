@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { freshDb } from "./helpers.ts";
+import { bookingsMadeOnTestClock, freshDb } from "./helpers.ts";
 import { apply, checkPayment, coachEarnings, expireHolds, remindBookings, coachPhoto, lessonTimes, messageHandlers, openPayment, plan, processOutbox, run, runAsSystem, setPaymentProvider, settleShares, KumiError, TestProvider, type Actor, type Db } from "../src/index.ts";
 
 let db: Db, drop: () => Promise<void>, owner: Actor, loc: string, c1: string, c2: string;
@@ -135,7 +135,8 @@ test("a lesson split between players: each pays their part, and what's unpaid at
   const deadline = new Date(new Date(at("2026-12-02", "18:00")).getTime() - 24 * 3600_000 + 60_000);
   assert.deepEqual(await settleShares(db, deadline), { settled: 1, charged: 1, failed: 0, cancelled: 0 });
   assert.equal(stripe.charges.at(-1)!.amountCents, 4500);
-  // A few hours before: the players and the coach are reminded.
+  // A few hours before: the players and the coach are reminded (the lesson was booked at NOW, days before).
+  await bookingsMadeOnTestClock(db);
   await remindBookings(db, new Date(new Date(at("2026-12-02", "18:00")).getTime() - 2 * 3600_000));
   await processOutbox(db, messageHandlers);
   assert.match((await inbox("Cal", "lesson_reminder"))[0]!.body, /^A reminder: your lesson with Kim on Court 1 at Eastside, Wed, Dec 2, 6:00 PM, for 60 minutes\./);

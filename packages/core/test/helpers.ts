@@ -47,3 +47,11 @@ export async function freshDb(o: { twoFactor?: boolean; secondStepOff?: boolean 
   } catch (e) { await drop().catch(() => undefined); throw e; }   // a migration that fails leaves nothing behind
   return { db, drop };
 }
+
+/** A booking's created_at comes from the database's clock (the column's default), not from the `now` the action that
+ *  made it was given. A test on its own fixed days puts its bookings back on its clock: made when that action ran.
+ *  (Otherwise a booking "made" days before its start carries the real date, and a reminder skips it as made late.) */
+export async function bookingsMadeOnTestClock(db: Db) {
+  await sql`UPDATE booking SET created_at = ar.applied_at FROM entity_change ec JOIN action_run ar ON ar.id = ec.action_run_id
+    WHERE ec.entity = 'booking' AND ec.op = 'insert' AND ec.entity_id = booking.id::text AND ar.applied_at IS NOT NULL`.execute(db);
+}
