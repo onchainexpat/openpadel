@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { readFileSync } from "node:fs";
-import { cardsFor, plan, run, runAsSystem, uuidv7, type Actor, type Db } from "@kumi/core";
+import { cardsFor, localDate, onDate, plan, run, runAsSystem, uuidv7, type Actor, type Db } from "@kumi/core";
 import { freshDb } from "../../../packages/core/test/helpers.ts";
 import { makeApp } from "../src/app.ts";
 import { MemoryMailer } from "../src/mailer.ts";
@@ -73,7 +73,8 @@ before(async () => {
   await run(db, "role.assign", { person_id: people.Dee!, role: "front_desk" }, owner);
   for (const n of ["Ann", "Bea", "Dee"]) await session(n, people[n]!);
   await session("Robin", owner.personId!);
-  booking = ((await run(db, "booking.create", { court_id: court, starts_at: new Date(Date.now() + 2 * 864e5).toISOString(), minutes: 60, person_id: people.Ann }, owner)).result as any).booking_id;
+  // At 10 AM two days on: two days from this very minute, late in the evening, runs past midnight when the courts close.
+  booking = ((await run(db, "booking.create", { court_id: court, starts_at: onDate(localDate(new Date(Date.now() + 2 * 864e5), TZ), "10:00", TZ).toISOString(), minutes: 60, person_id: people.Ann }, owner)).result as any).booking_id;
   app = makeApp({ db, mailer: new MemoryMailer(), publicUrl: BASE, secureCookies: false });
   // Court lights with a card in every slot, and a second plugin with the court's tile only.
   const cards = ["court_tile", "game", "member_profile", "money", "connectors"].map((slot) => ({ slot, title: both(`Lights ${slot}`, `Luces ${slot}`) }));
