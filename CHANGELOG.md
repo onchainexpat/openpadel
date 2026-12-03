@@ -7,6 +7,17 @@ server starts.
 
 openPadel was called Kumi until 7 November 2026; the releases from before then keep the name they had.
 
+## 0.10.1 (2026-12-02)
+
+### When updating
+Nothing to do.
+
+### Fixed
+- Moving in from Playtomic says the keys go on the Playtomic card (Settings, Connectors), with a button straight to it,
+  instead of only the server's settings file; the wrap-up's "remove the keys" step names both places.
+- The staff app's note when the assistant is off, and the texts' "needs Twilio first" message, name the service's card
+  on Connectors as well as the settings file.
+
 ## 0.10.0 (2026-12-01)
 
 ### When updating
