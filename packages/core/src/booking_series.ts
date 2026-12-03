@@ -87,7 +87,7 @@ async function bookWeek(ctx: ApplyCtx, s: SeriesRow, w: WeekRow, tz: string): Pr
   await ctx.trx.updateTable("court_time").set({ active: false }).where("court_id", "=", s.court_id).where("kind", "=", "hold").where("active", "=", true).where("hold_until", "<=", ctx.now).execute();
   if ((await occupied(ctx.trx, [s.court_id], start, end, ctx.now)).length) return { missed: "taken" };
   const id = uuidv7(), code = await newCode(ctx.trx);
-  await ctx.insert("booking", { id, code, location_id: s.location_id, organiser_id: s.organiser_id, status: "confirmed", source: s.source, price_cents: w.price_cents, tax_cents: w.tax_cents,
+  await ctx.insert("booking", { created_at: ctx.now, id, code, location_id: s.location_id, organiser_id: s.organiser_id, status: "confirmed", source: s.source, price_cents: w.price_cents, tax_cents: w.tax_cents,
     quote: w.quote === null ? null : JSON.stringify(w.quote), policy_id: s.policy_id, invite_code: randomBytes(9).toString("base64url"), series_id: s.id });
   await ctx.insert("booking_player", { id: uuidv7(), booking_id: id, person_id: s.organiser_id, share_cents: w.price_cents });
   await insertTime(ctx, [{ id: uuidv7(), court_id: s.court_id, during: range(start, end), kind: "booking", booking_id: id }]);
@@ -204,7 +204,7 @@ export const bookingRepeatRequest = defineAction({
       first_date: first.date, last_date: d.weeks.at(-1)!.date, pay: "card", source: "app", policy_id: d.policy_id });
     // The first week: held while the member pays, like any booking made in the app; paying saves the card.
     const bookingId = uuidv7(), code = await newCode(ctx.trx), bp = uuidv7(), payment = uuidv7();
-    await ctx.insert("booking", { id: bookingId, code, location_id: court.location_id, organiser_id: i.person_id, status: "held", source: "app", price_cents: first.price_cents, tax_cents: first.tax_cents,
+    await ctx.insert("booking", { created_at: ctx.now, id: bookingId, code, location_id: court.location_id, organiser_id: i.person_id, status: "held", source: "app", price_cents: first.price_cents, tax_cents: first.tax_cents,
       quote: JSON.stringify(first.quote), policy_id: d.policy_id, pay_mode: "whole", invite_code: randomBytes(9).toString("base64url"), series_id: id });
     await ctx.insert("booking_player", { id: bp, booking_id: bookingId, person_id: i.person_id, share_cents: first.price_cents });
     await ctx.insert("court_time", { id: uuidv7(), court_id: i.court_id, during: sql`tstzrange(${start}, ${end})`, kind: "hold", booking_id: bookingId, hold_until: new Date(ctx.now.getTime() + HOLD_MINUTES * 60_000) });

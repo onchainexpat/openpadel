@@ -501,7 +501,7 @@ export const bookingCreate = defineAction({
     // Booked for a member: the court is theirs, and it gets the players link (booking_players.ts) like one they book in
     // the app; each their part, the same link lets others take an open place and pay for it (booking.join). A walk-in
     // under a guest name has none: no member owns it, and a guest can't be in a scored game.
-    await ctx.insert("booking", { id, code, location_id: court.location_id, organiser_id: org.person_id ?? null, status: "confirmed", source: "desk", price_cents: price, tax_cents: tax,
+    await ctx.insert("booking", { created_at: ctx.now, id, code, location_id: court.location_id, organiser_id: org.person_id ?? null, status: "confirmed", source: "desk", price_cents: price, tax_cents: tax,
       quote: JSON.stringify(q), policy_id: policy.id, note: i.note?.trim() || null, player_note: i.player_note?.trim() || null, pay_mode: pay, ...(pay === "split" ? { players: 4 } : {}),
       invite_code: org.person_id ? randomBytes(9).toString("base64url") : null });
     if (i.open) await ctx.insert("open_match", { booking_id: id, level_min: i.open.level_min.toFixed(2), level_max: i.open.level_max.toFixed(2), outside_band: i.open.outside_band ?? "ask",

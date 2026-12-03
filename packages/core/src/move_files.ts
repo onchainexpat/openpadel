@@ -506,7 +506,7 @@ export const moveBookings = defineAction({
 });
 async function bringBooking(ctx: ApplyCtx, it: BookingItem, system: MoveSystem, policyId: string) {
   const start = new Date(it.starts_at), end = new Date(start.getTime() + it.minutes * 60_000), id = uuidv7(), from = systemName(system);
-  await ctx.insert("booking", { id, code: await newCode(ctx.trx), location_id: it.location_id, organiser_id: it.organiser_id, status: "confirmed", source: "import", price_cents: 0, tax_cents: 0,
+  await ctx.insert("booking", { created_at: ctx.now, id, code: await newCode(ctx.trx), location_id: it.location_id, organiser_id: it.organiser_id, status: "confirmed", source: "import", price_cents: 0, tax_cents: 0,
     quote: JSON.stringify({ from: system, line: it.line, type: it.type, paid_there: true }), policy_id: policyId, note: `${from}${it.type ? `: ${it.type}` : ""}`.slice(0, 200),
     invite_code: randomBytes(9).toString("base64url") });
   await ctx.insert("booking_player", { id: uuidv7(), booking_id: id, person_id: it.organiser_id, guest_name: null, share_cents: 0 });

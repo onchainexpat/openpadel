@@ -319,7 +319,7 @@ async function takeOne(ctx: ApplyCtx, it: Item, locationId: string, policyId: st
   const start = new Date(it.starts_at), end = new Date(start.getTime() + it.minutes * 60_000);
   const q = await quote(ctx.trx, { courtId: it.court_id, start, minutes: it.minutes, personId: it.organiser_id, at: ctx.now });
   const tax = Math.round(it.price_cents * q.tax_bp / (10_000 + q.tax_bp)), id = uuidv7(), code = await newCode(ctx.trx);
-  await ctx.insert("booking", { id, code, location_id: locationId, organiser_id: it.organiser_id, status: "confirmed", source: "import", price_cents: it.price_cents, tax_cents: tax,
+  await ctx.insert("booking", { created_at: ctx.now, id, code, location_id: locationId, organiser_id: it.organiser_id, status: "confirmed", source: "import", price_cents: it.price_cents, tax_cents: tax,
     quote: JSON.stringify({ from: "playtomic", booking_id: it.booking_id, price_cents: it.price_cents, paid_in_playtomic: it.paid }), policy_id: policyId,
     note: `Playtomic ${it.booking_id}`, invite_code: randomBytes(9).toString("base64url"), series_id: seriesId });
   const bp = uuidv7();

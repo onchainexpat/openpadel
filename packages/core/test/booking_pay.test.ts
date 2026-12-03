@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { bookingsMadeOnTestClock, freshDb } from "./helpers.ts";
+import { freshDb } from "./helpers.ts";
 import { checkPayment, expireHolds, messageHandlers, moneyHandlers, openPayment, plan, processOutbox, remindBookings, run, runAsSystem, setPaymentProvider, settleShares, uuidv7, KumiError, TestProvider, type Actor, type Db } from "../src/index.ts";
 
 let db: Db, drop: () => Promise<void>, owner: Actor, loc: string, c1: string, c2: string;
@@ -172,7 +172,6 @@ test("who hears what: confirmations, a part paid, what was charged or is owed, a
 
 test("a reminder a few hours before, once; and paying at the desk", async () => {
   const twoHoursBefore = new Date(new Date(at("2026-12-02", "10:00")).getTime() - 2 * 3600_000);
-  await bookingsMadeOnTestClock(db);   // made at NOW, days before: not too late to remind
   const r = await remindBookings(db, twoHoursBefore);
   assert.ok(r.reminded >= 1);
   assert.deepEqual(await remindBookings(db, twoHoursBefore), { reminded: 0 });
