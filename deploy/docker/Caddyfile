@@ -9,7 +9,7 @@
 }
 (kumi) {
 	encode zstd gzip
-	@api path /auth/* /me /me/* /my/* /club /actions /actions/* /runs /runs/* /staff/* /oauth/* /.well-known/* /mcp /mcp/* /assistant /assistant/* /health /health/* /open-programs /payments/* /webhooks/* /plugins/* /manifest/* /availability /booking-options /quote /bookings/* /membership-plans /open-matches /matches/* /public /public/* /calendar/* /unsubscribe/*
+	@api path /auth/* /me /me/* /my/* /club /actions /actions/* /runs /runs/* /staff/* /oauth/* /.well-known/* /mcp /mcp/* /assistant /assistant/* /health /health/* /robots.txt /open-programs /payments/* /webhooks/* /plugins/* /manifest/* /availability /booking-options /quote /bookings/* /membership-plans /open-matches /matches/* /public /public/* /calendar/* /unsubscribe/*
 	handle @api {
 		reverse_proxy kumi:8790
 	}

@@ -7,6 +7,16 @@ server starts.
 
 openPadel was called Kumi until 7 November 2026; the releases from before then keep the name they had.
 
+## Unreleased
+
+### When updating
+Nothing to do, unless Caddy's config on your server was changed by hand: then add `/robots.txt` to the paths it sends
+to the server.
+
+### Fixed
+- Search engines are told to stay out of the demo and out of a club's staff app: both sites answer `/robots.txt`
+  (it used to return the app's page, which closes nothing). A club's members' app stays open to them.
+
 ## 0.10.1 (2026-12-02)
 
 ### When updating

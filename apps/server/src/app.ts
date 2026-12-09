@@ -263,6 +263,14 @@ export function makeApp(deps: AppDeps) {
     return parsed.data;
   };
 
+  // What search engines may read. The demo and the staff app are never theirs to list; a club's members' app is.
+  // (Caddy sends /robots.txt here, on both sites; the pages themselves are files it serves.)
+  app.get("/robots.txt", (c) => {
+    const hostOf = (u: string) => { try { return new URL(u).host; } catch { return ""; } };
+    const staff = hostOf(publicUrl), member = hostOf(deps.memberUrl ?? memberUrl(publicUrl, {})), host = c.req.header("host") ?? "";
+    const closed = demoMode() || (host === staff && staff !== member);
+    return c.text(`User-agent: *\nDisallow:${closed ? " /" : ""}\n`);
+  });
   app.get("/health", (c) => c.json({ ok: true, version: VERSION, revision: REVISION, ...(demoMode() ? { demo: true } : {}) }));
   // The fuller picture (backups, outbox, disk): from the server itself, or for an owner or manager (health.ts).
   app.get("/health/deep", async (c) => {
