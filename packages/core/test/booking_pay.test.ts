@@ -172,6 +172,9 @@ test("who hears what: confirmations, a part paid, what was charged or is owed, a
 
 test("a reminder a few hours before, once; and paying at the desk", async () => {
   const twoHoursBefore = new Date(new Date(at("2026-12-02", "10:00")).getTime() - 2 * 3600_000);
+  // The database stamps created_at with the real clock, and a reminder goes only for a booking made a few hours
+  // or more before it starts: put the bookings where this test's clock made them, so its dates can pass in real life.
+  await db.updateTable("booking").set({ created_at: NOW }).execute();
   const r = await remindBookings(db, twoHoursBefore);
   assert.ok(r.reminded >= 1);
   assert.deepEqual(await remindBookings(db, twoHoursBefore), { reminded: 0 });

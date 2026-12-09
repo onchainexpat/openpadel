@@ -136,6 +136,9 @@ test("a lesson split between players: each pays their part, and what's unpaid at
   assert.deepEqual(await settleShares(db, deadline), { settled: 1, charged: 1, failed: 0, cancelled: 0 });
   assert.equal(stripe.charges.at(-1)!.amountCents, 4500);
   // A few hours before: the players and the coach are reminded.
+  // The database stamps created_at with the real clock, and a reminder goes only for a booking made a few hours
+  // or more before it starts: put the bookings where this test's clock made them, so its dates can pass in real life.
+  await db.updateTable("booking").set({ created_at: NOW }).execute();
   await remindBookings(db, new Date(new Date(at("2026-12-02", "18:00")).getTime() - 2 * 3600_000));
   await processOutbox(db, messageHandlers);
   assert.match((await inbox("Cal", "lesson_reminder"))[0]!.body, /^A reminder: your lesson with Kim on Court 1 at Eastside, Wed, Dec 2, 6:00 PM, for 60 minutes\./);
