@@ -4,7 +4,7 @@ import { Hono, type Context } from "hono";
 
 import { sql } from "kysely";
 import { both, dateTime, plainAmount, t, type Key, type Lang } from "@kumi/i18n";
-import { decide, getAction, moneyBooks, lessonCoaches, lessonTimes, taxSplit, isUuid, onDate, weekdayOf, coachOwners, itsTimeNow, inLang, moveInStatus, archiveOf, comparison, takeOverCandidates, typeKey, creditBalance, competitionView, seriesOf, membershipDue, toGiveBack, assistantsOf, personEmailProblem, blockSeriesAt, coachEarnings, coachSchedule, coachItem, coachStudents, rosterOf, ATTENDANCE_HOURS, STUDENT_DAYS, coveredBy, currentPolicy, currentWaiver, householdOf, waiverStatus, endDay, levelQueue, importOptions, MOVE_DAYS, MOVE_LIMIT, REVIEW_EVERY_DAYS, SELF_ADJUST_GAMES, SELF_ADJUST_MAX, clubLine, sessionPlayers, freeCourts, gameView, KumiError, localDate, occupied, courtOpenings, courtOpeningsOn, atLocal, spanOf, PLAYTOMIC, paidFor, coveredFor, planCounts, quote, shownOdds, standings, type Db, type Owners, kidOf, monthSpent, rulesText, questionList, questionThread, searchFacts, memberPlan, planNamesOf, levelOf, levelsOf, managersOf, segmentMembers, type Filters, membersFrom, publishCheck, COACH_AREAS, staffReach, roleCatalogue, secondYesView, roleGrantsView, activeFactor, recoveryLeft, staffAlerts, currentAnswerer, factIn, textingOn, textingRegistration, textUsage, usageView, supportRoleKeys, promoOff, clubPhoneShown, moveState, broughtTotals, broughtPeople, upcomingCompared, claimQueue, claimProof, clubNewsList, moveFilesStatus, MOVE_SYSTEMS, type MoveSystem } from "@kumi/core";
+import { myDay, decide, getAction, moneyBooks, lessonCoaches, lessonTimes, taxSplit, isUuid, onDate, weekdayOf, coachOwners, itsTimeNow, inLang, moveInStatus, archiveOf, comparison, takeOverCandidates, typeKey, creditBalance, competitionView, seriesOf, membershipDue, toGiveBack, assistantsOf, personEmailProblem, blockSeriesAt, coachEarnings, coachSchedule, coachItem, coachStudents, rosterOf, ATTENDANCE_HOURS, STUDENT_DAYS, coveredBy, currentPolicy, currentWaiver, householdOf, waiverStatus, endDay, levelQueue, importOptions, MOVE_DAYS, MOVE_LIMIT, REVIEW_EVERY_DAYS, SELF_ADJUST_GAMES, SELF_ADJUST_MAX, clubLine, sessionPlayers, freeCourts, gameView, KumiError, localDate, occupied, courtOpenings, courtOpeningsOn, atLocal, spanOf, PLAYTOMIC, paidFor, coveredFor, planCounts, quote, shownOdds, standings, type Db, type Owners, kidOf, monthSpent, rulesText, questionList, questionThread, searchFacts, memberPlan, planNamesOf, levelOf, levelsOf, managersOf, segmentMembers, type Filters, membersFrom, publishCheck, COACH_AREAS, staffReach, roleCatalogue, secondYesView, roleGrantsView, activeFactor, recoveryLeft, staffAlerts, currentAnswerer, factIn, textingOn, textingRegistration, textUsage, usageView, supportRoleKeys, promoOff, clubPhoneShown, moveState, broughtTotals, broughtPeople, upcomingCompared, claimQueue, claimProof, clubNewsList, moveFilesStatus, MOVE_SYSTEMS, type MoveSystem } from "@kumi/core";
 import { textingStatusText } from "./texting.ts";
 import { proofResponse } from "./level_proof.ts";
 import { shortContact } from "./mcp.ts";
@@ -35,12 +35,12 @@ const READ_AREAS: [RegExp, string][] = [
   [/^\/staff\/club-news\//, "club_news"], [/^\/staff\/(people|tags|chats|customers)/, "members"], [/^\/staff\/(programs|sessions|roster)/, "programs"], [/^\/staff\/memberships/, "memberships"],
   [/^\/staff\/(reports|money\/books|coach-earnings|payments|receipts|desk|move-in)/, "money"], [/^\/staff\/(settings|roles|vault|usage|plugins|processors|connectors)/, "settings"],
   [/^\/staff\/(questions|facts|broadcast|broadcasts|segments|templates)/, "messages"], [/^\/staff\/(grid|month|quote|lesson-coaches|lesson-times|mirror|alerts|block-series|bookings|weekly-courts)/, "bookings"],
-  [/^\/staff\/(coaches|my-schedule|students|calendar-link)/, "coaches"],
+  [/^\/staff\/(coaches|my-schedule|my-day|students|calendar-link)/, "coaches"],
 ];
 export const readArea = (path: string) => READ_AREAS.find(([re]) => re.test(path))?.[1] ?? null;
 /** `assistant`: read through the assistant door (mcp.ts) for someone's own connection, where support access never
  *  reaches (support.ts): only the person's own staff roles count. */
-export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Context<any>) => Lang, opts: { assistant?: boolean; production?: boolean } = {}) {
+export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Context<any>) => Lang, opts: { assistant?: boolean; production?: boolean; now?: () => Date } = {}) {
   const app = new Hono();
   const supportKeys = (id: string) => opts.assistant ? Promise.resolve([] as string[]) : supportRoleKeys(db, id);
   app.use("/staff/*", async (c, next) => {
@@ -160,6 +160,15 @@ export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Contex
     const rows = await coachSchedule(db, m.id, new Date(now.getTime() - ATTENDANCE_HOURS * 3600_000), new Date(now.getTime() + 14 * 864e5));
     return c.json({ time_zone: await clubTz(), items: rows });
   });
+  // The signed-in coach's day (the CoachToday board, core coach_day.ts): what's on now or next with its players and what
+  // they need to know of each, the rest of today, the dates today they're the best one to cover, and the no-show rule.
+  // How each place was paid only for whoever reads that program's money (a coach on their own doesn't, as on the
+  // Schedule's side panel).
+  app.get("/staff/my-day", async (c) => {
+    const m = me(c)!, now = opts.now?.() ?? new Date(), l = lang(c);
+    const d = await myDay(db, m.id, now, (locationId) => seesProgramMoney(c, locationId));
+    return c.json({ ...d, cover: d.cover.map((x) => ({ ...x, why_words: t(l, x.why === "off" ? "ui.my_day_cover_off" : "ui.my_day_cover_none", { coach: x.coach ?? "" }) })) });
+  });
   // Who's coming to a lesson or a program date, and who came: the coach who runs it, or front desk and up.
   app.get("/staff/roster/:kind/:id", async (c) => {
     const kind = c.req.param("kind");
@@ -243,7 +252,7 @@ export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Contex
 
   // Everything the Settings page edits: the club, and each location with its courts (archived ones left out).
   app.get("/staff/settings", async (c) => {
-    const club = await db.selectFrom("club").select(["name", "legal_name", "time_zone", "languages", "default_language", "brand_colour", "coming_from", "sign_up_open", "court_bookings", "players_chat", "weekly_bookings", "weekly_max_weeks", "gift_cards", "gift_card_min_cents", "gift_card_max_cents", "tax_rate_bp", "currency", "format_locale", "country", "prices_include_tax", "tax_label", "public_page", "about", "terms_url", "privacy_policy_url", "translations", "two_factor", "second_step_sign_in", "question_alert_hours", "auto_answers", "broadcast_daily_cap", "broadcast_copy_managers", "level_import_line", "logo_id", "logo_for", "phone", "website", "amenities", "assistant_name", "program_decide_hours", "program_heads_up_hours"]).executeTakeFirstOrThrow();
+    const club = await db.selectFrom("club").select(["name", "legal_name", "time_zone", "languages", "default_language", "brand_colour", "coming_from", "sign_up_open", "court_bookings", "players_chat", "weekly_bookings", "weekly_max_weeks", "gift_cards", "gift_card_min_cents", "gift_card_max_cents", "tax_rate_bp", "currency", "format_locale", "country", "prices_include_tax", "tax_label", "public_page", "about", "terms_url", "privacy_policy_url", "translations", "two_factor", "second_step_sign_in", "question_alert_hours", "auto_answers", "broadcast_daily_cap", "broadcast_copy_managers", "level_import_line", "no_show_after_minutes", "logo_id", "logo_for", "phone", "website", "amenities", "assistant_name", "program_decide_hours", "program_heads_up_hours"]).executeTakeFirstOrThrow();
     const rules = await db.selectFrom("price_rule").selectAll().where("active", "=", true).orderBy("priority", "desc").orderBy("name").execute();
     const policy = await currentPolicy(db), plans = await db.selectFrom("membership_plan").select(["id", "name"]).where("active", "=", true).orderBy("sort").orderBy("name").execute();
     const locations = await db.selectFrom("location").select(["id", "name", "address", "postal_code", "region", "country", "time_zone"]).where("archived_at", "is", null).orderBy("name").execute();
@@ -1385,7 +1394,7 @@ export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Contex
 
   // The staff app's Today, Approvals and menu counts (today.ts), judged by the same reach as every read here. Not
   // through the assistant door: they're the staff app's own screens.
-  if (!opts.assistant) app.route("/", todayRoutes(db, me, lang, { reach: reachOf, roles: rolesOf, mayAnyOf }));
+  if (!opts.assistant) app.route("/", todayRoutes(db, me, lang, { reach: reachOf, roles: rolesOf, mayAnyOf }, opts.now));
   // Plugins: what's installed (with health), the catalog, and the services that see member data (plugins.ts).
   // Connectors, and plugins' cards in each slot whose area the reader reads (connectors.ts).
   app.route("/", staffConnectorRoutes(db, (c) => me(c), lang, { production: Boolean(opts.production) }));

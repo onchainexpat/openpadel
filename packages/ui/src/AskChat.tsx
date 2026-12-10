@@ -13,7 +13,9 @@ type Turn = { role: "user" | "assistant"; text: string; previews?: Preview[] };
 
 const pending = (p: Preview): Pending => ({ runId: p.run_id, status: p.status, summary: p.summary, action: p.action, input: p.input, charge: p.charge, rows: p.rows, yesesNeeded: p.yeses_needed });
 
-export function AskChat({ surface, status: given, autoFocus }: { surface: "staff" | "member"; status?: AskStatus; autoFocus?: boolean }) {
+/** `ask`: what the person already typed elsewhere (Today's "Ask about today"), sent as the first message once the
+ *  assistant is known to be on for them. */
+export function AskChat({ surface, status: given, autoFocus, ask }: { surface: "staff" | "member"; status?: AskStatus; autoFocus?: boolean; ask?: string }) {
   const [status, setStatus] = useState<AskStatus | null>(given ?? null), [chatId, setChatId] = useState<string | null>(null), [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const load = () => api<AskStatus>(`/assistant?app=${surface}`).then(setStatus).catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
@@ -22,9 +24,11 @@ export function AskChat({ surface, status: given, autoFocus }: { surface: "staff
   useEffect(() => { if (!given) void load(); }, [lang.value]);
   useEffect(() => { if (autoFocus) box.current?.focus(); }, [status !== null]);
   useEffect(() => { end.current?.scrollIntoView?.({ block: "nearest" }); }, [turns.length, busy]);
+  const asked = useRef(false);
+  useEffect(() => { if (ask?.trim() && status?.on && !status.turned_off && !asked.current) { asked.current = true; void send(ask); } }, [status !== null]);
 
-  const send = async () => {
-    const said = text.trim();
+  const send = async (typed?: string) => {
+    const said = (typed ?? text).trim();
     if (!said || busy) return;
     setError(null); setBusy(true); setTurns((x) => [...x, { role: "user", text: said }]); setText("");
     try {
@@ -80,7 +84,7 @@ export function AskChat({ surface, status: given, autoFocus }: { surface: "staff
         <textarea ref={box} rows={2} maxLength={2000} value={text} placeholder={t(surface === "staff" ? "ui.assistant_placeholder_staff" : "ui.assistant_placeholder_member")}
           onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void send(); } }} /></label>
       <p>
-        <button type="button" class="primary" disabled={busy || !text.trim()} onClick={send}>{t("ui.assistant_send")}</button>{" "}
+        <button type="button" class="primary" disabled={busy || !text.trim()} onClick={() => void send()}>{t("ui.assistant_send")}</button>{" "}
         {turns.length > 0 && <button type="button" onClick={fresh}>{t("ui.assistant_new")}</button>}{" "}
         {surface === "member" && turns.some((x) => x.role === "user") && <button type="button" title={t("ui.assistant_ask_person_hint")} onClick={handOff}>{t("ui.ask_person")}</button>}
       </p>

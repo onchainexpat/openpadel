@@ -1,4 +1,4 @@
-import { deliverRegistrations, fanOutWebhooks, sendWebhooks, tidyAgentTokens, playersWanted, readPlaytomicPlayers, loadClubFormat, checkMoneyAfterRestore, dropForeignFound, plainStoredText, reviewFound, checkKeptFound, tidyChats, tidyAssistantChats, eraseAfterRestore, resealAll, remindLeaving, setSecretKeys, tidyVaultUploads, tidyLevelProofs, expireSupport, alertUnanswered, decidePrograms, sendBroadcasts, clubStripeAccount, confirmScores, connect, endLapsedMemberships, remindMembershipEnds, expireHolds, expireOffers, migrate, registerMessageTopics, releaseSeats, remindBookings, renewMemberships, tidyPresales, settleShares, PlaytomicClient, processOutbox, reconcilePayments, sendPushes, tidyFamilyCards, tidyCardsOnFile, refreshStripeAccount, sendEmails, setPaymentProvider, StripeProvider, comparePlaytomic, syncMirror, syncMirrorFar, sendTexts, sendWhatsApp, dropWaitingTexts, setTexting, setAnswerer, staffOnly, TestProvider, serviceEnv, onServiceSettingsChange, setStaffAddress, issueReceipts, paymentProvider, closeUnfinishedPayments, lapseUnpaidPlaces, extendBlockSeries, bookSeriesWeeks, registeredSender, textingOn, TextError, jobFailed, jobWorked, countAi, parsePrices, setPrices, setPluginIo, type Texter } from "@kumi/core";
+import { applyNoShowRule, runAsSystem, deliverRegistrations, fanOutWebhooks, sendWebhooks, tidyAgentTokens, playersWanted, readPlaytomicPlayers, loadClubFormat, checkMoneyAfterRestore, dropForeignFound, plainStoredText, reviewFound, checkKeptFound, tidyChats, tidyAssistantChats, eraseAfterRestore, resealAll, remindLeaving, setSecretKeys, tidyVaultUploads, tidyLevelProofs, expireSupport, alertUnanswered, decidePrograms, sendBroadcasts, clubStripeAccount, confirmScores, connect, endLapsedMemberships, remindMembershipEnds, expireHolds, expireOffers, migrate, registerMessageTopics, releaseSeats, remindBookings, renewMemberships, tidyPresales, settleShares, PlaytomicClient, processOutbox, reconcilePayments, sendPushes, tidyFamilyCards, tidyCardsOnFile, refreshStripeAccount, sendEmails, setPaymentProvider, StripeProvider, comparePlaytomic, syncMirror, syncMirrorFar, sendTexts, sendWhatsApp, dropWaitingTexts, setTexting, setAnswerer, staffOnly, TestProvider, serviceEnv, onServiceSettingsChange, setStaffAddress, issueReceipts, paymentProvider, closeUnfinishedPayments, lapseUnpaidPlaces, extendBlockSeries, bookSeriesWeeks, registeredSender, textingOn, TextError, jobFailed, jobWorked, countAi, parsePrices, setPrices, setPluginIo, type Texter } from "@kumi/core";
 import { makeApp } from "./app.ts";
 import { memberUrl, walletDomainOf } from "./addresses.ts";
 import { LiveMailer, MemoryMailer, MeteredMailer, type Mailer } from "./mailer.ts";
@@ -269,6 +269,12 @@ const jobSteps: JobStep[] = [
   ["unpaid places", async () => {
     const up = await lapseUnpaidPlaces(db);
     if (up.reminded || up.lapsed) console.log(`program places not paid: ${up.reminded} reminded, ${up.lapsed} freed for the waitlist`);
+  }],
+  ["no-shows", async () => {
+    // The club's no-show rule (Settings, off unless the club turns it on): whoever nobody marked N minutes after a
+    // session or lesson started is marked as not having come, as the club, and can be undone from Changes.
+    const ns = await applyNoShowRule(db, new Date(), (name, input) => runAsSystem(db, name, input, "jobs"));
+    if (ns.marked) console.log(`no-shows: ${ns.marked} marked by the club's rule on ${ns.items} sessions and lessons`);
   }],
   ["court holds", async () => {
     const h = await expireHolds(db);

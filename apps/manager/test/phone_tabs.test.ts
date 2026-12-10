@@ -1,5 +1,5 @@
 // The staff app's tabs at the bottom of a phone (phone_tabs.ts, PhoneTabs in App.tsx): the pages a person's roles open
-// most, as the staff phone boards show them, with + opening the Schedule's + Create; the Menu stays for everything else.
+// most, as the staff phone boards show them, with + opening the quick actions; the Menu stays for everything else.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -17,9 +17,13 @@ test("a manager or the desk: Today, the Schedule, Approvals and Members, as Mana
   assert.deepEqual(keys({ coachOnly: false, coach: true, desk: true, coachSide: false, show: all }), ["today", "day", "approvals", "people"]);
 });
 
-test("a coach on their own: their schedule, the courts' day, Levels and Programs, never a page their role doesn't open", () => {
+test("a coach on their own: My day first, the courts' day, Levels and Programs, never a page their role doesn't open", () => {
   const coach = { coachOnly: true, coach: true, desk: false, coachSide: true, show: only("bookings", "programs", "levels", "coaches") };
   assert.deepEqual(keys(coach), ["schedule", "day", "levels", "programs"]);
+  // Their first tab is My day, and stays lit on their two weeks and their lists of players.
+  const [day] = phoneTabs(coach);
+  assert.equal(day!.href, "/my-day");
+  for (const path of ["/my-day", "/schedule", "/roster/session/x", "/students"]) assert.ok(tabIsOn(day!, path, "/my-day"), path);
   assert.ok(!keys(coach).includes("people") && !keys(coach).includes("approvals") && !keys(coach).includes("today"));
 });
 
@@ -38,14 +42,16 @@ test("a tab stays lit on the pages under it, and on / when it's the person's hom
   assert.equal(plusAt(4), 2); assert.equal(plusAt(1), 1);
 });
 
-test("on a phone only; + opens the Schedule's + Create, and the Menu at the top still opens everything", () => {
+test("on a phone only; + opens the quick actions (each its own flow), and the Menu at the top still opens everything", () => {
   const app = src("App.tsx"), courts = src("Courts.tsx"), css = readFileSync(join(import.meta.dirname, "../../../packages/ui/src/styles.css"), "utf8");
   assert.match(app, /\{narrow && <PhoneTabs a=\{a\} n=\{n\} \/>\}/);
   assert.match(app, /class="menu-button"/, "the Menu button stays");
-  assert.match(app, /route\("\/courts\?create=1"\)/);
-  assert.match(app, /dispatchEvent\(new Event\("kumi:create"\)\)/);
+  assert.match(app, /const QuickSheet = lazyPage\(\(\) => import\("\.\/QuickSheet\.tsx"\)/, "loaded when + is first pressed");
+  assert.match(app, /const add = \(\) => setQuick\(true\);/);
+  // The Schedule still opens + Create from its own bar and a link, and Book or Block court from the sheet's tiles.
   assert.match(courts, /addEventListener\("kumi:create", open\)/);
   assert.match(courts, /useState\(query\.create === "1"\)/);
+  assert.match(courts, /query\.do === "block"/);
   // The page and the docked preview keep clear of the tabs, and the phone's home bar.
   assert.match(css, /body:has\(\.phone-tabs\) \.shell-main \{ padding-bottom: calc\(80px \+ env\(safe-area-inset-bottom\)\); \}/);
   assert.match(css, /body:has\(\.phone-tabs\) \.dock:not\(:empty\) \{ bottom: calc\(64px/);

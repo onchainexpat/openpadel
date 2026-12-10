@@ -11,7 +11,38 @@ openPadel was called Kumi until 7 November 2026; the releases from before then k
 
 ### When updating
 Nothing to do, unless Caddy's config on your server was changed by hand: then add `/robots.txt` to the paths it sends
-to the server.
+to the server. The no-show rule is off until the club turns it on in Settings.
+
+### Added
+- **The coach's day.** A coach starts on My day: the session or lesson on now or next ("Starts in 2 min", "Started 12
+  min ago"), its court, level and players, each with what the coach needs to know (checked in at the desk, first time
+  here, a level to check; how they paid only for someone who already reads that program's money, never a coach on
+  their own), and one tap each to say who's here, or
+  All here for the rest. Each tap is the same attendance change as the roster's, previewed first with Undo after, like
+  the desk's check-in on Today. Below: the rest of the day, a date they're suggested to cover ("you, if a manager
+  approves"), the level check once a session has started, and at the foot Time off and Ask. The two weeks ahead stay on
+  My schedule, linked from it, and a coach's first phone tab opens My day.
+- **Asking for time off.** Time off from My day is a request the desk or a manager says yes to, from Today or
+  Approvals; its preview says how many of the coach's dates will need someone to cover them.
+- **The no-show rule.** In Settings, a club can have anyone nobody marked as here a number of minutes after a session
+  or lesson starts (15 to start with) marked as not having come, by the club, and told. Their coach sees it coming on My
+  day, it can be undone from Changes, and it never moves money: a no-show fee or lost credit stays a separate decision.
+- **Cover.** When a date's coach is off (or it has none while its other dates do), Today suggests the coaches who are
+  free then and fit it (this program before, its level, its kind lately), best first and with why: "Dani is off. Mo can
+  cover the 6:00 PM clinic." Approve Mo previews who runs it and who's told (each player once, the way they chose, and
+  the coach); Other options lists the rest.
+- **Today as the control room.** Chips at the top for what's waiting (approvals, level reviews, messages for staff),
+  "Ask openPadel about today" (in the assistant's own name) when it's on, each court right now as a tile ("In use · to 7:00 PM",
+  "Walk-in", "Clinic", "Blocked · something broken", "Free · Volley drills 6:00 PM") with its plugin cards and a switch
+  between locations, and the needs acted on in place: approve an ask (saying when yours would be the second yes),
+  record a payment, approve a cover, each through the same preview or yes as on its own page, with Undo after. What
+  happened since you last looked shows why each change was made and Undo where it can be undone; Takings links to Money.
+- **Quick actions on the phone.** The + tab opens tiles for Book, Walk-in, Check in, Block court, Message, Refund, Add
+  member and New session, each opening the flow that already does it, and "or just say it" for Ask when it's on.
+
+### Changed
+- Undoing an attendance mark takes it back (as if never made), where before a first mark couldn't be undone.
+- The Schedule's code for a coach's two weeks loads when it's opened, so the staff app's first screen is smaller.
 
 ### Fixed
 - Search engines are told to stay out of the demo and out of a club's staff app: both sites answer `/robots.txt`

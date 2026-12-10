@@ -13,7 +13,8 @@ export type TabAccess = { coachOnly: boolean; coach: boolean; desk: boolean; coa
 const ALL: Record<TabKey, PhoneTab> = {
   today: { key: "today", href: "/today", roots: ["/today"] },
   day: { key: "day", href: "/courts", roots: ["/courts"] },
-  schedule: { key: "schedule", href: "/schedule", roots: ["/schedule", "/roster", "/students"] },
+  // A coach's day (My day), which opens their two weeks and their lists of players.
+  schedule: { key: "schedule", href: "/my-day", roots: ["/my-day", "/schedule", "/roster", "/students"] },
   approvals: { key: "approvals", href: "/approvals", roots: ["/approvals"] },
   people: { key: "people", href: "/people", roots: ["/people"] },
   levels: { key: "levels", href: "/levels", roots: ["/levels", "/scores"] },
