@@ -1,17 +1,83 @@
 # openPadel
 
-Free and open source padel software (MIT licence) that runs a club: bookings, payments, memberships,
-open matches, clinics and fair levels, with the club's own app in its name and colour and a staff app that
-works on a phone. Members can ask the club questions in the app, and members and staff can connect
-their own AI assistant (Claude, ChatGPT), or work from a terminal with the `openpadel` command. A club runs it
-on its own server, or Kumi, the hosted service, runs it for them.
+Free and open source software that runs a padel club: bookings, payments, memberships, open matches, clinics and
+fair levels, with the club's own app in its name and colour and a staff app that works on a phone.
 
-openPadel was called Kumi until 7 November 2026. The `kumi` command still works, and the settings, paths and
-packages keep their `kumi` names.
+**[Try the live demo](https://staff.trial.kumi.club)** · [Hosted by Kumi](https://kumi.club) ·
+[Set up your club](docs/setup/README.md) · [Releases](https://github.com/onchainexpat/openpadel/releases)
 
-**Status:** the newest [release](https://github.com/onchainexpat/openpadel/releases) is the version to run. Self-hosted, or hosted by Kumi; English and US Spanish; a club's own currency, formats and tax; texts
-to US and Canadian numbers only. What it does is in [`CHANGELOG.md`](CHANGELOG.md) (0.1.0, and what each release added since),
-and its known limits are under the newest release there.
+[![Newest release](https://img.shields.io/github/v/release/onchainexpat/openpadel?label=release&color=0f5a4f)](https://github.com/onchainexpat/openpadel/releases)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-0f5a4f)](LICENSE)
+[![English and Spanish](https://img.shields.io/badge/languages-English%20%7C%20Espa%C3%B1ol-0f5a4f)](packages/i18n)
+
+![The staff app's Today on a laptop, and the members' app on a phone in front of it](docs/images/hero.png)
+
+Members can ask the club questions in the app, and members and staff can connect their own AI assistant (Claude,
+ChatGPT), or work from a terminal with the `openpadel` command. A club runs it on its own server, or Kumi, the hosted
+service, runs it for them.
+
+## What it does
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/staff-schedule.png" alt="The Schedule: six courts for the day, with bookings, open matches, a league night and who's unpaid">
+<p><b>Bookings and the schedule.</b> Every court for the day or week, what's on now and next, who has paid.
+Move a booking by dragging it. Two things can never hold one court at one time.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/staff-preview.png" alt="Payments: what's owed to the club, and the preview of recording a cash payment before it's confirmed">
+<p><b>Payments, memberships and credit.</b> Cards through the club's own Stripe account, money taken at the desk,
+memberships, club credit and gift cards. Every change shows what it will do before anything changes.</p>
+</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/images/member-book.png" alt="The members' app: booking a court, a day and a length, then a start time">
+<p><b>The members' app, in the club's name and colour.</b> Book a court, pay your part, sign up for clinics and
+events. It installs from the club's own address.</p>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/member-play.png" alt="Open matches: each with its level range, price per player and the places left">
+<p><b>Open matches and fair levels.</b> Join a match at your level, or open your own. Each rated game moves the
+players' levels, and the score counts, not only who won.</p>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/staff-phone.png" alt="The staff app on a phone: Today, with what's unpaid at the desk and a member's question">
+<p><b>The staff app on a phone.</b> Today, the schedule, check-in and the people, from the desk or the court.
+What needs a person comes first.</p>
+</td>
+</tr>
+</table>
+
+<img src="docs/images/terminal.png" alt="The openpadel command as the desk: a booking cancelled, previewed first, then confirmed, with the refund to the card">
+
+**Your AI agent and the command line.** The club's day runs from a terminal with `openpadel`, or from Claude or
+ChatGPT through the club's MCP connector at `/mcp`. Each change previews first, in the same words as the apps, and
+an agent can never do more than the person who connected it.
+
+## Why openPadel
+
+- **Your own server, or hosted by Kumi.** The same software either way. A club on its own server follows
+  [`docs/setup`](docs/setup/README.md); Kumi runs it for a club that would rather not.
+- **No commission.** Card payments go into the club's own Stripe account; openPadel takes nothing from them.
+  The money, the payouts and Stripe's own fees are the club's.
+- **Your members' data stays yours.** The owner can download everything, sealed with a passphrase, at any time, and
+  `openpadel restore` puts it into another install. Nightly backups are kept offsite too, sealed, and the database
+  can go back to any minute of the last two weeks.
+- **Works with your assistant.** Claude, ChatGPT or any MCP client connects at the club's own `/mcp`, and Claude Code
+  or Codex use the `openpadel` command ([docs/agents](docs/agents/README.md), [docs/cli](docs/cli/README.md)).
+- **English and US Spanish,** every screen and message, with the club's own currency, formats and tax.
+
+## Status
+
+The newest [release](https://github.com/onchainexpat/openpadel/releases) is the version to run. Self-hosted, or
+hosted by Kumi; English and US Spanish; a club's own currency, formats and tax; texts to US and Canadian numbers only.
+What it does is in [`CHANGELOG.md`](CHANGELOG.md) (0.1.0, and what each release added since), and its known limits
+are under the newest release there.
 
 ## Setting up your club
 
@@ -48,6 +114,7 @@ developer accounts in its company's name, their fees and reviews. See [the phone
 | `packages/ui` | What both apps share: sign-in, the preview sheet, the profile page, styles |
 | `migrations` | Plain SQL migrations, numbered, each applied once |
 | `deploy` | Running it: the one-server script, Docker Compose, and shipping updates |
+| `tools` | Scripts for working on openPadel: the command line's reference, the README's pictures (`tools/readme_shots.ts`) |
 | `docs` | Setting up a club ([`docs/setup`](docs/setup/README.md)), [every setting](docs/settings.md), [releasing](docs/releasing.md) |
 
 ## Stack
@@ -219,3 +286,8 @@ for what each release changes.
 ## Licence
 
 MIT. See `LICENSE`.
+
+## The name
+
+openPadel was called Kumi until 7 November 2026. The `kumi` command still works, and the settings, paths and
+packages keep their `kumi` names.
