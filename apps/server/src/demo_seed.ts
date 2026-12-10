@@ -147,6 +147,19 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
   for (const m of byLevel.slice(0, 11)) await tryOk("enrolment.join", { program_id: clinicFull, person_id: m.id }, desk);   // 8 places, then the waitlist
   for (const m of byLevel.filter((x) => x.level >= 3 && x.level <= 4.5).slice(0, 5)) await tryOk("enrolment.join", { program_id: clinicOpen, person_id: m.id }, desk);
   for (const m of members.filter((_, n) => n % 6 === 1).slice(0, 11)) await tryOk("enrolment.join", { program_id: social, person_id: m.id }, desk);
+  // The demo coach's day: a class on Court 1 through today, so whoever picks Coach has one on now or next on My day,
+  // whatever time they come. No fee: they'd each read owed on Today. Made before the week's courts, which go around them.
+  const todayClasses: [number, number, string, string, number, number][] = [
+    [9, 0, "Morning Drills", "Ejercicios matutinos", 2, 3.5], [12, 0, "Lunchtime Clinic", "Clínica del mediodía", 3, 4.5],
+    [15, 0, "Afternoon Clinic", "Clínica de la tarde", 1.5, 3], [18, 0, "Evening Clinic", "Clínica de la noche", 3, 4.5],
+    [20, 30, "Late Drills", "Ejercicios nocturnos", 2.5, 4]];
+  for (const [n, [h, min, name, es, lo, hi]] of todayClasses.entries()) {
+    const id = await program({ kind: "clinic", name, capacity: 8, price_cents: 0, level_min: lo, level_max: hi, translations: { es: { name: es } } });
+    const start = at(0, h, min);
+    await ok("session.add", { program_id: id, starts_at: iso(start), ends_at: iso(new Date(start.getTime() + 90 * 60_000)), court_ids: [doubles[0]!.id], coach_id: coaches[0] }, owner);
+    await ok("program.publish", { program_id: id }, owner);
+    for (const m of byLevel.filter((x) => x.level >= lo && x.level <= hi).slice(n * 2, n * 2 + 6 + (n % 2))) await tryOk("enrolment.join", { program_id: id, person_id: m.id }, desk);
+  }
 
   phase("programs");
   // The league: eight pairs, a round-robin, the first weeks played. Made in the past, as it was then.

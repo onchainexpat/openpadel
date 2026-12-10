@@ -7,6 +7,15 @@ server starts.
 
 openPadel was called Kumi until 7 November 2026; the releases from before then keep the name they had.
 
+## Unreleased
+
+### When updating
+Nothing to do.
+
+### Fixed
+- The demo's coach has classes all through the day it's built for, so picking Coach opens My day on a class on now
+  or next, with its players, rather than an empty day.
+
 ## 0.11.0 (2026-12-10)
 
 ### When updating

@@ -4,7 +4,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { sql } from "kysely";
 import { freshDb } from "../../../packages/core/test/helpers.ts";
-import { DEMO_RESET_AT, demoMark, localDate, onDate, type Db } from "@kumi/core";
+import { DEMO_RESET_AT, demoMark, localDate, myDay, onDate, type Db } from "@kumi/core";
 import { DEMO_SEED_VERSION, seedDemo } from "../src/demo_seed.ts";
 
 const TZ = "America/Los_Angeles";
@@ -134,6 +134,15 @@ test("the same club whatever the day: the same people in the same order, the sam
   const first = async (db: Db) => (await db.selectFrom("booking").innerJoin("court_time", "court_time.booking_id", "booking.id").select((eb) => eb.fn.min(eb.fn("lower", [eb.ref("court_time.during")])).as("s")).executeTakeFirstOrThrow()).s as unknown as Date;
   const moved = new Date(await first(b.db)).getTime() - new Date(await first(a.db)).getTime();
   assert.ok(Math.abs(moved - 3 * 864e5) <= 3600_000, "the dates moved by the three days between");
+});
+
+test("the demo coach has a class on now or next all day, with players, whenever a visitor picks Coach", async () => {
+  for (const [h, min] of [[4, 0], [10, 0], [13, 15], [16, 45], [19, 0], [21, 0]] as const) {
+    const at = onDate(localDate(nowA, TZ), `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`, TZ);
+    const day = await myDay(a.db, seededA.people.coach, at, async () => false);
+    assert.ok(day.current, `a class on now or next at ${h}:${min}`);
+    assert.ok(day.current.players.length >= 4, `players on the ${h}:${min} card`);
+  }
 });
 
 test("the seed refuses a database that already has a club", async () => {
