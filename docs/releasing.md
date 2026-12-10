@@ -27,6 +27,9 @@ Do these once, before the first public release:
    new server on it (database changes apply on start), and check `openpadel doctor` and the data.
 5. **Tag and publish:** `git tag -a v0.x.y -m "openPadel 0.x.y"`, push the tag, and make a GitHub release
    with the changelog's section as its notes.
+6. **The README's pictures,** when the screens changed: `node tools/readme_shots.ts` with an empty database (the
+   commands are at the top of that file) makes every picture in `docs/images/` again from the demo club. The social
+   preview (`docs/images/social.png`) is uploaded by hand: GitHub, Settings, General, Social preview.
 
 ## Rules for database changes
 - Migrations are plain SQL, numbered, applied once in order, and never edited after a release.
