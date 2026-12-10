@@ -3,7 +3,7 @@
 Free and open source software that runs a padel club: bookings, payments, memberships, open matches, clinics and
 fair levels, with the club's own app in its name and colour and a staff app that works on a phone.
 
-**[Try the live demo](https://staff.trial.kumi.club)** · 
+**[Try the live demo](https://staff.trial.kumi.club)** · [Hosted by Kumi](https://kumi.club) ·
 [Set up your club](docs/setup/README.md) · [Releases](https://github.com/onchainexpat/openpadel/releases)
 
 [![Newest release](https://img.shields.io/github/v/release/onchainexpat/openpadel?label=release&color=0f5a4f)](https://github.com/onchainexpat/openpadel/releases)
