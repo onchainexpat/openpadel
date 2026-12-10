@@ -26,7 +26,7 @@ service, runs it for them.
 needs a person. Record a payment or approve an ask or a cover right there, previewed first, with Undo after.</p>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/coach-day.png" alt="A coach's My day on a phone: a lesson starting in 15 minutes, its court and players, one checked in at the desk and first time here">
+<img src="docs/images/coach-day.png" alt="A coach's My day on a phone: a lesson starting soon, its court and players, one checked in at the desk and first time here">
 <p><b>The coach's day.</b> A coach's phone opens on what's on now or next: the court, the players, who checked in at
 the desk and who's new. One tap says who's here.</p>
 </td>

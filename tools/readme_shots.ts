@@ -10,10 +10,11 @@
 // demo on (so the role pickers sign in without codes; nothing is sent or charged) and takes each screen in a headless
 // Chromium (playwright-core: `npx playwright-core install chromium` once). The demo's bar is hidden in the pictures
 // only, by the capture's own style: the apps are unchanged. `--reuse` keeps a database it seeded before, `--no-build`
-// keeps the apps' last build, `--only=name,...` takes just those pictures. Every picture is English, light, at twice
+// keeps the apps' last build, `--only=name,...` takes just those pictures, and `--site=<folder>` also writes the
+// kumi.club page's WebP copies into <folder>/assets/img. Every picture is English, light, at twice
 // the pixels, and made smaller after (pngquant when it's installed).
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import http from "node:http";
 import { createServer, type AddressInfo } from "node:net";
@@ -317,6 +318,33 @@ if (want("social")) {
     .art{position:absolute;left:520px;top:118px;transform:scale(.62);transform-origin:0 0}
   </style><div id="shot"><div class="txt"><h1>openPadel</h1><p>Free and open source software that runs a padel club.</p></div><div class="art">${devices(1000)}</div></div>`, { width: 1280, height: 640 }, 1);
 }
+
+// ---- The kumi.club page's pictures (`--site=<the site's folder>`): WebP at the sizes its index.html asks for, encoded
+// by the browser itself (no image library), and the hero with a clear background for the page's green ----
+const site = args.find((a) => a.startsWith("--site="))?.slice(7);
+if (site) {
+  // The hero as the page lays it out: 1808 by 1170, the devices at the bottom, nothing behind them.
+  await draw("hero-clear", `<style>body{background:transparent}#shot{width:1205px;height:780px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:12px}</style><div id="shot">${devices(950)}</div>`, { width: 1205, height: 780 }, 1.5);
+  const SITE_IMAGES: [string, number[]][] = [["hero-clear", [900, 1400, 1808]], ["staff-schedule", [800, 1280, 1920]],
+    ["member-book", [390, 780]], ["member-play", [390, 780]], ["staff-phone", [390, 780]], ["coach-day", [390, 780]]];
+  const ctx = await browser.newContext(); const page = await ctx.newPage();
+  for (const [name, widths] of SITE_IMAGES) {
+    try { statSync(join(raw, `${name}.png`)); } catch { console.warn(`site: no ${name} taken this run, left as it was`); continue; }
+    for (const w of widths) {
+      // Quality 0.8: what the page's first pictures were made with.
+      const b64 = await page.evaluate(async ([src, w]) => {
+        const img = new Image(); img.src = src as string; await img.decode();
+        const h = Math.round(img.naturalHeight * (w as number) / img.naturalWidth), c = document.createElement("canvas"); c.width = w as number; c.height = h;
+        const g = c.getContext("2d")!; g.imageSmoothingQuality = "high"; g.drawImage(img, 0, 0, w as number, h);
+        return c.toDataURL("image/webp", 0.8).split(",")[1]!;
+      }, [dataUrl(name), w] as const);
+      const file = join(site, "assets/img", `${name === "hero-clear" ? "hero" : name}-${w}.webp`);
+      writeFileSync(file, Buffer.from(b64, "base64"));
+      console.log(`site: ${file} ${(statSync(file).size / 1024).toFixed(0)} kB`);
+    }
+  }
+  await ctx.close();
+}
 await browser.close();
 
 // ---- 7. Smaller files: pngquant when it's on the PATH (high quality: text must stay sharp), else as taken ----
@@ -329,5 +357,6 @@ for (const name of [...SCREENS.map((x) => x.name), "terminal", "hero", "social"]
   if (!quant || spawnSync("pngquant", ["--quality=70-95", "--speed=1", "--strip", "--force", "--output", to, from]).status !== 0) copyFileSync(from, to);
   console.log(`docs/images/${name}.png ${(statSync(to).size / 1024).toFixed(0)} kB`);
 }
+if (site && want("social")) { copyFileSync(join(OUT, "social.png"), join(site, "assets/img/social.png")); console.log("site: social.png"); }
 if (!explore) rmSync(raw, { recursive: true, force: true });
 stop(); process.exit(0);
