@@ -162,9 +162,10 @@ test("the no-show rule: off until the club turns it on, then N minutes after the
 
 test("courts right now: in use, a walk-in, a program date, blocked with its reason, and free with what's next", async () => {
   const t = mins(7);   // 10:05
-  await run(db, "booking.create", { court_id: courts[1], starts_at: at("2026-12-07T09:30:00").toISOString(), minutes: 90, person_id: people.Sam }, as("Fay"), when(at("2026-12-07T08:00:00")));
+  const early = await run(db, "booking.create", { court_id: courts[1], starts_at: at("2026-12-07T09:30:00").toISOString(), minutes: 90, person_id: people.Sam }, as("Fay"), when(at("2026-12-07T08:00:00")));
   const walk = await run(db, "booking.create", { court_id: courts[4], starts_at: at("2026-12-07T10:00:00").toISOString(), minutes: 60, person_id: people.Chen }, as("Fay"), when(at("2026-12-07T09:58:00")));
-  // Made at the desk two minutes before it starts (the row's own time is the database's clock, so it's set here).
+  // Booked at 8 am, and at the desk two minutes before it starts (a row's own time is the database's clock, so both are set here).
+  await db.updateTable("booking").set({ created_at: at("2026-12-07T08:00:00") }).where("id", "=", (early.result as any).booking_id).execute();
   await db.updateTable("booking").set({ created_at: at("2026-12-07T09:58:00") }).where("id", "=", (walk.result as any).booking_id).execute();
   await run(db, "court.block", { court_ids: [courts[2]], starts_at: at("2026-12-07T09:00:00").toISOString(), ends_at: at("2026-12-07T12:00:00").toISOString(), reason: "fault" }, owner, when(at("2026-12-07T08:00:00")));
   const c = await courtsNow(db, t, { people: true });
