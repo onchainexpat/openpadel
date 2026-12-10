@@ -7,7 +7,7 @@ server starts.
 
 openPadel was called Kumi until 7 November 2026; the releases from before then keep the name they had.
 
-## Unreleased
+## 0.11.1 (2026-12-10)
 
 ### When updating
 Nothing to do.
