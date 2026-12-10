@@ -122,6 +122,39 @@ async function commandLine(): Promise<Said[]> {
 }
 
 const said = want("terminal") ? await commandLine() : [];
+
+// The coach's My day shows only what's left of today, so what it shows depends on the hour the script runs. To show
+// the same thing at any hour, the demo coach gets a lesson starting soon (the first player pays the whole), with three players and one checked in at the
+// desk: through the actions, as the owner (the coach's hours, the whole day) and the desk (the lesson, the check-in).
+async function coachSoon(): Promise<void> {
+  const { connect, run } = await import("@kumi/core");
+  const db = connect(DB);
+  try {
+    const mark = await db.selectFrom("demo_club").select("people").executeTakeFirstOrThrow();
+    const people = mark.people as { owner: string; desk: string; coach: string; members: string[] };
+    const loc = (await db.selectFrom("location").select("id").orderBy("name").executeTakeFirstOrThrow()).id;
+    const as = (personId: string) => ({ personId, via: "readme_shots", lang: "en" as const, auth: "system" as const });
+    const ok = async (name: string, input: unknown, personId: string) => {
+      const r = await run(db, name, input, as(personId));
+      if (r.status !== "planned") throw new Error(`${name} waits for approval (${r.status})`);
+      return r.result as any;
+    };
+    await ok("coach.set_hours", { person_id: people.coach, location_id: loc, stretches: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, starts: "00:00", ends: "24:00" })) }, people.owner);
+    const players = people.members.slice(0, 3);
+    const soon = Math.ceil(Date.now() / 300_000) * 300_000;
+    for (const minutes of [10, 15, 20, 25, 30, 40, 50, 60]) {
+      try {
+        const r = await ok("booking.create_lesson", { coach_id: people.coach, starts_at: new Date(soon + minutes * 60_000).toISOString(), minutes: 60, location_id: loc, pay: "whole",
+          places: players.map((person_id, n) => (n === 0 ? { person_id, paid: true } : { person_id })), paid_method: "terminal" }, people.desk);
+        const seat = await db.selectFrom("booking_player").select("id").where("booking_id", "=", r.booking_id).where("person_id", "=", players[1]!).executeTakeFirst();
+        if (seat) await ok("booking.check_in", { booking_id: r.booking_id, booking_player_ids: [seat.id] }, people.desk);
+        console.log(`coach: a lesson for the demo coach in ${minutes} minutes`);
+        return;
+      } catch (e) { if (minutes === 60) console.warn(`coach: no lesson soon (${(e as Error).message}); My day shows what's left of today`); }
+    }
+  } finally { await db.destroy(); }
+}
+if (want("coach-day") && !args.includes("--reuse")) await coachSoon();
 if (args.includes("--print-cli")) { for (const x of said) console.log(`$ ${x.cmd}\n${x.out}\n`); process.exit(0); }
 
 // ---- 4. The server, with the demo on, and each app's files in front of it as Caddy does ----
@@ -185,15 +218,17 @@ async function snap(page: Page, name: string, o: { full?: boolean; clip?: { x: n
   console.log(`shot: ${name}`);
 }
 
-// Exploring: `--explore=/path,/path` takes each staff path (and m:/path for the members' app) into .raw/explore-*.
+// Exploring: `--explore=/path,/path` takes each staff path as the owner (m:/path the members' app, c:/path the coach on a
+// phone) into .raw/explore-*.
 const explore = args.find((a) => a.startsWith("--explore="))?.slice(10).split(",");
 if (explore) {
   const s = await signedIn("staff", "owner", { width: 1280, height: 800 });
   const m = await signedIn("member", "member", { width: 390, height: 844 });
+  const c = await signedIn("staff", "coach", { width: 390, height: 844 });
   for (const p of explore) {
-    const [x, path] = p.startsWith("m:") ? [m, p.slice(2)] : [s, p];
+    const [x, path] = p.startsWith("m:") ? [m, p.slice(2)] : p.startsWith("c:") ? [c, p.slice(2)] : [s, p];
     await x.page.goto(x.base + path); await settle(x.page);
-    await snap(x.page, `explore${path.replace(/[^a-z0-9]+/gi, "-")}${x === m ? "-m" : ""}`, { full: true });
+    await snap(x.page, `explore${path.replace(/[^a-z0-9]+/gi, "-")}${x === m ? "-m" : x === c ? "-c" : ""}`, { full: true });
   }
   await browser.close(); stop(); process.exit(0);
 }
@@ -212,9 +247,9 @@ const SCREENS: { name: string; app: "staff" | "member"; role: "owner" | "desk" |
   { name: "member-home", app: "member", role: "member", size: PHONE, path: "/" },
   { name: "member-book", app: "member", role: "member", size: PHONE, path: "/book" },
   { name: "member-play", app: "member", role: "member", size: PHONE, path: "/play" },
-  // After 0.11.0: the coach's own day, and the new Today.
-  // { name: "coach-day", app: "staff", role: "coach", size: PHONE, path: "/today" },
-  // { name: "staff-today-new", app: "staff", role: "owner", size: WEB, path: "/today" },
+  // The coach's own day on a phone (0.11.0), with the lesson coachSoon made. Today above is 0.11.0's Today too: the
+  // courts right now and the needs acted on in place are its first screen.
+  { name: "coach-day", app: "staff", role: "coach", size: PHONE, path: "/my-day" },
 ];
 for (const x of SCREENS) {
   // The hero and the social preview are made from Today and the members' home, so those are taken for them too.
