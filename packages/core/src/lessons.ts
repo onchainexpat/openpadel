@@ -359,7 +359,7 @@ export const lessonRequest = defineAction({
     const id = uuidv7(), bp = uuidv7(), payment = uuidv7();
     // What it cost, as sold: the coach's rate (court included) and the club's tax.
     const quote = { lines: [], lesson: { coach_id: i.coach_id, minutes: i.minutes, rate_cents: d.rate }, subtotal_cents: d.total - d.tax, tax_bp: d.tax_bp, tax_included: Boolean(d.tax_included), tax_cents: d.tax, total_cents: d.total, priced: true, member: null };
-    await ctx.insert("booking", { id, code, location_id: court.location_id, kind: "lesson", coach_id: i.coach_id, organiser_id: i.person_id, status: "held", source: "app", price_cents: d.total,
+    await ctx.insert("booking", { created_at: ctx.now, id, code, location_id: court.location_id, kind: "lesson", coach_id: i.coach_id, organiser_id: i.person_id, status: "held", source: "app", price_cents: d.total,
       tax_cents: d.tax, quote: JSON.stringify(quote), policy_id: d.policy_id, pay_mode: i.pay, players: d.players, invite_code: i.pay === "split" ? randomBytes(9).toString("base64url") : null });
     await ctx.insert("booking_player", { id: bp, booking_id: id, person_id: i.person_id, share_cents: i.pay === "whole" ? d.total : s.organiser });
     try {
@@ -447,7 +447,7 @@ export const bookingCreateLesson = defineAction({
     await lockCourts(ctx, [d.court_id]);
     const court = await courtAndPlace(ctx.trx, d.court_id), code = await newCode(ctx.trx), id = uuidv7(), part = lessonParts(d.total, i.pay, d.players);
     const quote = { lines: [], lesson: { coach_id: i.coach_id, minutes: i.minutes, rate_cents: d.rate }, subtotal_cents: d.total - d.tax, tax_bp: d.tax_bp, tax_included: d.tax_included, tax_cents: d.tax, total_cents: d.total, priced: true, member: null };
-    await ctx.insert("booking", { id, code, location_id: court.location_id, kind: "lesson", coach_id: i.coach_id, organiser_id: org.person_id ?? null, status: "confirmed", source: "desk",
+    await ctx.insert("booking", { created_at: ctx.now, id, code, location_id: court.location_id, kind: "lesson", coach_id: i.coach_id, organiser_id: org.person_id ?? null, status: "confirmed", source: "desk",
       price_cents: d.total, tax_cents: d.tax, quote: JSON.stringify(quote), policy_id: d.policy_id, pay_mode: i.pay, players: d.players, note: i.note?.trim() || null,
       player_note: i.player_note?.trim() || null, invite_code: org.person_id ? randomBytes(9).toString("base64url") : null });
     const seats: { id: string; place: DeskPlace; cents: number }[] = [];

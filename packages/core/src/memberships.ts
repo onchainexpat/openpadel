@@ -628,7 +628,7 @@ export const membershipRenew = defineAction({
       await ctx.insert("payment", { id, person_id: m.person_id, amount_cents: cents, method: "card", provider: paymentProvider().name, provider_ref: charge.ref,
         provider_account: m.provider_account, status: "succeeded", membership_id: m.id });
       await post(ctx.trx, ctx.runId, "payment", "membership renewal", [
-        { account: await account(ctx.trx, "provider_clearing"), cents }, { account: await account(ctx.trx, "revenue", { revenueType: "memberships" }), cents: -cents }]);
+        { account: await account(ctx.trx, "provider_clearing"), cents }, { account: await account(ctx.trx, "revenue", { revenueType: "memberships" }), cents: -cents }], { at: ctx.now });
       await extend(ctx, m.id);
       await dropPayNow(ctx, m.id);
       // Paid on a try after a failed one: the staff who heard of the failure hear it's sorted.
@@ -840,7 +840,7 @@ export const membershipAddPerson = defineAction({
       await ctx.insert("payment", { id: uuidv7(), person_id: m.person_id, amount_cents: charge, method: "card", provider: paymentProvider().name, provider_ref: r.ref,
         provider_account: m.provider_account, status: "succeeded", membership_id: m.id, membership_member_id: id });
       await post(ctx.trx, ctx.runId, "payment", "family membership: one more person", [
-        { account: await account(ctx.trx, "provider_clearing"), cents: charge }, { account: await account(ctx.trx, "revenue", { revenueType: "memberships" }), cents: -charge }]);
+        { account: await account(ctx.trx, "provider_clearing"), cents: charge }, { account: await account(ctx.trx, "revenue", { revenueType: "memberships" }), cents: -charge }], { at: ctx.now });
     }
     await ctx.emit("membership.person_added", { membership_id: m.id, person_id: i.person_id, charged: charge });
     return { membership_member_id: id };

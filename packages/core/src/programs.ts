@@ -1253,7 +1253,7 @@ async function settleGroup(ctx: ApplyContext, pay: { id: string; group_id: strin
     // Several dates of a program paid together: each place is paid, with one message for them all (below).
     if (r.enrolment_id) {
       await post(ctx.trx, ctx.runId, "payment", "program payment", [
-        { account: await account(ctx.trx, "provider_clearing"), cents: r.amount_cents }, { account: await account(ctx.trx, "revenue", { revenueType: "programs" }), cents: -r.amount_cents }]);
+        { account: await account(ctx.trx, "provider_clearing"), cents: r.amount_cents }, { account: await account(ctx.trx, "revenue", { revenueType: "programs" }), cents: -r.amount_cents }], { at: ctx.now });
       const e = await ctx.trx.selectFrom("enrolment").select(["status"]).where("id", "=", r.enrolment_id).executeTakeFirstOrThrow();
       if (e.status === "cancelled") {
         // Left (or taken off) after the card form was opened: the money arrived, so it's recorded, then all of it goes back.
@@ -1266,7 +1266,7 @@ async function settleGroup(ctx: ApplyContext, pay: { id: string; group_id: strin
       continue;
     }
     await post(ctx.trx, ctx.runId, "payment", "court booking payment", [
-      { account: await account(ctx.trx, "provider_clearing"), cents: r.amount_cents }, { account: await account(ctx.trx, "revenue", { revenueType: "courts" }), cents: -r.amount_cents }]);
+      { account: await account(ctx.trx, "provider_clearing"), cents: r.amount_cents }, { account: await account(ctx.trx, "revenue", { revenueType: "courts" }), cents: -r.amount_cents }], { at: ctx.now });
     if ((await afterBookingPayment(ctx, r, { quiet: true })) === "confirmed") booked.push({ booking_player_id: r.booking_player_id!, cents: r.amount_cents });
     await ctx.emit("payment.succeeded", { payment_id: r.id });
   }
@@ -1305,7 +1305,7 @@ export const paymentSettle = defineAction({
       await post(ctx.trx, ctx.runId, "payment", "payment called off, paid anyway", [
         { account: await account(ctx.trx, "provider_clearing"), cents: pay.amount_cents },
         { account: await account(ctx.trx, "revenue", { revenueType: kind }), cents: -pay.amount_cents },
-      ]);
+      ], { at: ctx.now });
       await refundTo(ctx, pay.id, pay.amount_cents, { enrolmentId: pay.enrolment_id });
       return { status: "succeeded", refunded: pay.amount_cents };
     }
@@ -1332,11 +1332,11 @@ export async function paidNow(ctx: ApplyContext, pay: Selectable<DB["payment"]>,
     // free by a promo code: nothing moves.
     if (o.from === "pass" && (o.cents ?? 0) > 0) await post(ctx.trx, ctx.runId, "pass_use", "pass use taken", [
       { account: await account(ctx.trx, "passes"), cents: o.cents! },
-      { account: await account(ctx.trx, "revenue", { revenueType: kind }), cents: -o.cents! }]);
+      { account: await account(ctx.trx, "revenue", { revenueType: kind }), cents: -o.cents! }], { at: ctx.now });
     if (o.from === "provider_clearing" || o.from === "member_credit") await post(ctx.trx, ctx.runId, "payment", `${{ courts: "court booking payment", lessons: "lesson payment", memberships: "membership payment", programs: "program payment", gift_cards: "gift card sold", passes: "pass sold" }[kind]}${o.from === "member_credit" ? " from club credit" : ""}`, [
       { account: o.from === "member_credit" ? await account(ctx.trx, "member_credit", { personId: pay.person_id }) : await account(ctx.trx, "provider_clearing"), cents: pay.amount_cents },
       { account: await account(ctx.trx, "revenue", { revenueType: kind }), cents: -pay.amount_cents },
-    ]);
+    ], { at: ctx.now });
     if (pay.gift_card_id) await giftCardPaid(ctx, pay.gift_card_id);
     if (pay.pass_id) await passPaid(ctx, pay.pass_id);
     if (pay.booking_player_id) await afterBookingPayment(ctx, pay);
@@ -1416,7 +1416,7 @@ export const refundSettle = defineAction({
     await post(ctx.trx, ctx.runId, "refund", "refund to card", [
       { account: await account(ctx.trx, "revenue", { revenueType: await revenueType(ctx.trx, paid) }), cents: r.amount_cents },
       { account: await account(ctx.trx, "provider_clearing"), cents: -r.amount_cents },
-    ]);
+    ], { at: ctx.now });
     return { status: "sent" };
   },
 });

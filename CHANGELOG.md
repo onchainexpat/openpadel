@@ -16,6 +16,8 @@ to the server.
 ### Fixed
 - Search engines are told to stay out of the demo and out of a club's staff app: both sites answer `/robots.txt`
   (it used to return the app's page, which closes nothing). A club's members' app stays open to them.
+- The time a booking was made, and the date of each entry in the books, follow the change's own time rather than the
+  database's clock. Nothing changes on a live server, where they're the same.
 
 ## 0.10.1 (2026-12-02)
 

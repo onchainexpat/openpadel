@@ -93,7 +93,7 @@ export const paymentUseCredit = defineAction({
     await ctx.insert("payment", { id, person_id: pay.person_id, amount_cents: cents, method: "credit", provider: "none", provider_ref: null, status: "succeeded", enrolment_id: pay.enrolment_id });
     await post(ctx.trx, ctx.runId, "payment", "program place from club credit", [
       { account: await account(ctx.trx, "member_credit", { personId: pay.person_id }), cents },
-      { account: await account(ctx.trx, "revenue", { revenueType: "programs" }), cents: -cents }]);
+      { account: await account(ctx.trx, "revenue", { revenueType: "programs" }), cents: -cents }], { at: ctx.now });
     const rest = await askAgain(ctx, pay.id, pay.amount_cents - cents);
     return { paid: false, credit_payment_id: id, payment_id: rest, rest_cents: pay.amount_cents - cents };
   },
@@ -186,7 +186,7 @@ export const creditPayOut = defineAction({
     await ctx.insert("credit_payout", { id: uuidv7(), person_id: i.person_id, amount_cents: i.cents, method: i.method, note: i.note ?? null, action_run_id: ctx.runId, at: ctx.now });
     await post(ctx.trx, ctx.runId, "credit_payout", `club credit paid out at the desk (${i.method})${i.note ? `: ${i.note}` : ""}`, [
       { account: await account(ctx.trx, "member_credit", { personId: i.person_id }), cents: i.cents },
-      { account: await account(ctx.trx, i.method === "cash" ? "cash_drawer" : "provider_clearing"), cents: -i.cents }]);
+      { account: await account(ctx.trx, i.method === "cash" ? "cash_drawer" : "provider_clearing"), cents: -i.cents }], { at: ctx.now });
     return null;
   },
 });

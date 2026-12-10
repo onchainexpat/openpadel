@@ -195,7 +195,7 @@ export const paymentRefundSeen = defineAction({
     await ctx.insert("refund", { id: i.refund_id ?? uuidv7(), payment_id: i.payment_id, enrolment_id: pay.enrolment_id ?? null, amount_cents: cents, destination: "card", status: "sent", provider_ref: i.provider_ref, seen_after_restore: true });
     await post(ctx.trx, ctx.runId, "refund", "refund to card (made before a restore, found at the provider)", [
       { account: await account(ctx.trx, "revenue", { revenueType: await revenueType(ctx.trx, pay) }), cents },
-      { account: await account(ctx.trx, "provider_clearing"), cents: -cents }]);
+      { account: await account(ctx.trx, "provider_clearing"), cents: -cents }], { at: ctx.now });
     return { recorded: true, cents };
   },
 });

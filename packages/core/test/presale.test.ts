@@ -111,6 +111,7 @@ test("giving up a place before the start; a declined first charge; joining once 
   const eve = await membership("Eve");
   assert.deepEqual([eve.status, eve.next_attempt_at], ["ended", null]);
   assert.equal(await db.selectFrom("payment").select("id").where("membership_id", "=", eve.id).where("status", "=", "pending").executeTakeFirst(), undefined);
-  const t = await staffAlerts(db, owner.personId!, new Date());
+  // Read at the end's time, or now while that's still ahead: the alert itself is dated by the database's clock.
+  const ended = la("2027-03-02", "11:00"), t = await staffAlerts(db, owner.personId!, ended.getTime() < Date.now() ? ended : new Date());
   assert.deepEqual([t.open.filter((a) => a.kind === "membership_payment_failed_staff").length, t.handled.filter((a) => a.kind === "membership_payment_failed_staff").map((a) => a.handled_by)], [0, [""]]);
 });

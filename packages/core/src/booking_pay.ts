@@ -189,7 +189,7 @@ export const bookingRequest = defineAction({
     await ctx.trx.updateTable("court_time").set({ active: false }).where("court_id", "=", i.court_id).where("kind", "=", "hold").where("active", "=", true).where("hold_until", "<=", ctx.now).execute();
     const court = await courtAndPlace(ctx.trx, i.court_id), code = await newCode(ctx.trx);
     const id = uuidv7(), players = i.players ?? 4, s = shares(q.total_cents, players);
-    await ctx.insert("booking", { id, code, location_id: court.location_id, organiser_id: i.person_id, status: "held", source: "app", price_cents: q.total_cents, tax_cents: q.tax_cents,
+    await ctx.insert("booking", { created_at: ctx.now, id, code, location_id: court.location_id, organiser_id: i.person_id, status: "held", source: "app", price_cents: q.total_cents, tax_cents: q.tax_cents,
       quote: JSON.stringify(q), policy_id, pay_mode: i.pay, players, invite_code: randomBytes(9).toString("base64url") });   // whole court: the players link (booking_players.ts)
     if (i.open) await ctx.insert("open_match", { booking_id: id, level_min: i.open.level_min.toFixed(2), level_max: i.open.level_max.toFixed(2), outside_band: i.open.outside_band ?? "ask",
       rated: i.open.rated ?? true, listed: i.open.listed ?? true, note: i.open.note ?? null, cutoff_at: cutoff_at ? new Date(cutoff_at) : null, gender: i.open.gender ?? null });
@@ -264,7 +264,7 @@ export const bookingRequestCourts = defineAction({
     for (const [k, s] of i.courts.entries()) {
       const court = await courtAndPlace(ctx.trx, s.court_id), q = quotes[k]!, start = new Date(s.starts_at), end = new Date(start.getTime() + s.minutes * 60_000);
       const id = uuidv7(), code = await newCode(ctx.trx), bp = uuidv7(), payment = uuidv7();
-      await ctx.insert("booking", { id, code, location_id: court.location_id, organiser_id: i.person_id, status: "held", source: "app", price_cents: q.total_cents, tax_cents: q.tax_cents,
+      await ctx.insert("booking", { created_at: ctx.now, id, code, location_id: court.location_id, organiser_id: i.person_id, status: "held", source: "app", price_cents: q.total_cents, tax_cents: q.tax_cents,
         quote: JSON.stringify(q), policy_id, pay_mode: "whole", players: 4, invite_code: randomBytes(9).toString("base64url") });
       await ctx.insert("booking_player", { id: bp, booking_id: id, person_id: i.person_id, share_cents: q.total_cents });
       try {
@@ -830,14 +830,14 @@ export const bookingSettleShares = defineAction({
       const paymentId = uuidv7(), revenue = await account(ctx.trx, "revenue", { revenueType: b.kind === "lesson" ? "lessons" : "courts" });
       await ctx.insert("payment", { id: paymentId, person_id: b.organiser_id!, amount_cents: unpaid, method: "card", provider: paymentProvider().name, provider_ref: charge.ref,
         provider_account: organiserPay?.provider_account ?? null, status: "succeeded", booking_player_id: organiserPay!.bp });
-      await post(ctx.trx, ctx.runId, "payment", "court booking: unpaid shares", [{ account: await account(ctx.trx, "provider_clearing"), cents: unpaid }, { account: revenue, cents: -unpaid }]);
+      await post(ctx.trx, ctx.runId, "payment", "court booking: unpaid shares", [{ account: await account(ctx.trx, "provider_clearing"), cents: unpaid }, { account: revenue, cents: -unpaid }], { at: ctx.now });
       // The charge the provider already had for this one (asked again after a restore), refunded since: that money
       // went back, so it's recorded as gone back, and what it was for is owed at the desk again. Nobody is told:
       // after a restore the staff are putting things right, and the desk sees it owed.
       const back = Math.min(charge.refundedCents ?? 0, unpaid);
       if (back > 0) {
         await ctx.insert("refund", { id: uuidv7(), payment_id: paymentId, enrolment_id: null, amount_cents: back, destination: "card", status: "sent", provider_ref: charge.refundRef ?? null });
-        await post(ctx.trx, ctx.runId, "refund", "refund to card (before a restore)", [{ account: revenue, cents: back }, { account: await account(ctx.trx, "provider_clearing"), cents: -back }]);
+        await post(ctx.trx, ctx.runId, "refund", "refund to card (before a restore)", [{ account: revenue, cents: back }, { account: await account(ctx.trx, "provider_clearing"), cents: -back }], { at: ctx.now });
         await ctx.update("booking", b.id, { settled_at: ctx.now, balance_cents: back });
         return { charged: unpaid, refunded_before: back };
       }

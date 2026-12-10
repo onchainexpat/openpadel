@@ -4,13 +4,15 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { sql } from "kysely";
 import { freshDb } from "../../../packages/core/test/helpers.ts";
-import { demoMark, localDate, type Db } from "@kumi/core";
+import { DEMO_RESET_AT, demoMark, localDate, onDate, type Db } from "@kumi/core";
 import { DEMO_SEED_VERSION, seedDemo } from "../src/demo_seed.ts";
 
 const TZ = "America/Los_Angeles";
 let a: { db: Db; drop: () => Promise<void> }, b: { db: Db; drop: () => Promise<void> };
 let seededA: Awaited<ReturnType<typeof seedDemo>>, seededB: Awaited<ReturnType<typeof seedDemo>>;
-const nowA = new Date(), nowB = new Date(nowA.getTime() + 3 * 864e5);
+// Today, but at the hour the demo is rebuilt every night: the week ahead and today's money are counted from there,
+// so the test doesn't depend on the time of day it runs (in the evening today's courts are already past).
+const nowA = onDate(localDate(new Date(), TZ), DEMO_RESET_AT, TZ), nowB = new Date(nowA.getTime() + 3 * 864e5);
 
 before(async () => {
   [a, b] = await Promise.all([freshDb({ twoFactor: true, secondStepOff: true }), freshDb({ twoFactor: true, secondStepOff: true })]);
@@ -101,7 +103,7 @@ test("money looks like one day's: today's courts paid, mostly in the app by card
   const laterPaid = later.filter((r) => Number(r.paid ?? 0) > 0).length;
   assert.ok(laterPaid > 0 && laterPaid < later.length / 3, `a few later courts paid today (${laterPaid} of ${later.length})`);
   // Today's takings, as Today adds them up: a believable day for a six-court club, not the week's.
-  const from = new Date(`${today}T00:00:00-08:00`);
+  const from = onDate(today, "00:00", TZ);
   const take = await db.selectFrom("ledger_entry").innerJoin("ledger_txn", "ledger_txn.id", "ledger_entry.txn_id").innerJoin("ledger_account", "ledger_account.id", "ledger_entry.account_id")
     .select(sql<string>`coalesce(sum(-ledger_entry.amount_cents), 0)`.as("c")).where("ledger_account.kind", "=", "revenue").where("ledger_txn.at", ">=", from).executeTakeFirstOrThrow();
   assert.ok(Number(take.c) > 50_000 && Number(take.c) < 400_000, `today's takings: $${Number(take.c) / 100}`);

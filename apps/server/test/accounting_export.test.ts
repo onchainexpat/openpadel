@@ -26,7 +26,8 @@ let db: Db, drop: () => Promise<void>, app: ReturnType<typeof makeApp>, owner: A
 let keeper = "", lights = "", court = "", ann = "", desk = "";
 const cookies: Record<string, string> = {}, got: { path: string; body: string; headers: Record<string, unknown> }[] = [];
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
-const yesterday = () => localDate(new Date(Date.now() - 86400_000), TZ), today = () => localDate(new Date(), TZ);
+// Yesterday by the calendar: 24 hours back from late on the day the clocks go back is still today.
+const today = () => localDate(new Date(), TZ), yesterday = () => new Date(Date.parse(`${today()}T12:00:00Z`) - 864e5).toISOString().slice(0, 10);
 
 async function call(tok: string, name: string, args: Record<string, unknown> = {}): Promise<any> {
   const r = await app.request(MCP, { method: "POST", headers: { authorization: `Bearer ${tok}`, "content-type": "application/json", accept: "application/json, text/event-stream" },

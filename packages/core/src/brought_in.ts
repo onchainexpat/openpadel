@@ -423,7 +423,7 @@ export const creditBringIn = defineAction({
       // A liability: credit given is a negative entry (credit.ts); the club took this money before, in Playtomic.
       await post(ctx.trx, ctx.runId, "brought_in", p.delta > 0 ? "club credit brought from Playtomic's wallets" : "club credit from Playtomic taken back (spent there)", [
         { account: await account(ctx.trx, "member_credit", { personId: p.person_id }), cents: -p.delta },
-        { account: await account(ctx.trx, "brought_in"), cents: p.delta }]);
+        { account: await account(ctx.trx, "brought_in"), cents: p.delta }], { at: ctx.now });
     }
     // This run's turn, and what it read: anything read before it is out of turn from now on.
     const seq = (await sql<{ n: string }>`SELECT nextval('brought_seq')::text AS n`.execute(ctx.trx)).rows[0]!.n;

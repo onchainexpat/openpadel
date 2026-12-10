@@ -25,7 +25,9 @@ const membership = (who: string) => db.selectFrom("membership").selectAll().wher
 const toOwner = (kind: string, channel: "email" | "inbox" = "email") => db.selectFrom("outbound_message").select(["subject", "body", "link"]).where("person_id", "=", owner.personId!).where("kind", "=", kind)
   .where("channel", "=", channel).orderBy("created_at").execute();
 /** The owner's Today view: its alerts (the list looks back from the real clock, when the messages were written). */
-const today = async () => staffAlerts(db, owner.personId!, new Date());
+/** Today's alerts as the owner reads them at `at`, the test's time. An alert is dated by the database's clock (the
+ *  real now), so while `at` is still ahead of that, Today is read now: either way the alert is inside its window. */
+const today = async (at?: Date) => staffAlerts(db, owner.personId!, at && at.getTime() < Date.now() ? at : new Date());
 const email = (who: string, kind: string) => db.selectFrom("outbound_message").select(["subject", "body"]).where("person_id", "=", people[who]!).where("kind", "=", kind).where("channel", "=", "email").orderBy("created_at", "desc").executeTakeFirstOrThrow();
 
 before(async () => {
@@ -114,7 +116,7 @@ test("a failed renewal: still a member, tried again later, or paid by hand with 
   await processOutbox(db, messageHandlers);
   // Only Ben's: Ann's renewals, paid on the day, told the staff nothing.
   assert.deepEqual((await toOwner("membership_renewal_paid_staff")).map((m) => m.body), ["Ben's Annual membership is paid after all ($800.00), so nothing more is needed about its failed renewal."]);
-  const t = await today();
+  const t = await today(la("2027-02-01", "11:00"));
   assert.deepEqual([t.open.length, t.handled.map((a) => [a.kind, a.handled_by])], [0, [["membership_payment_failed_staff", ""]]]);
 });
 
