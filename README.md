@@ -20,6 +20,21 @@ service, runs it for them.
 
 <table>
 <tr>
+<td width="67%" valign="top">
+<img src="docs/images/staff-today.png" alt="Today: each court right now as a tile, in use or free and what's next, and what's unpaid at the desk with Record payment beside each">
+<p><b>Today, the club right now.</b> Each court as it is this minute (in use, free, a walk-in, a clinic) and what
+needs a person. Record a payment or approve an ask or a cover right there, previewed first, with Undo after.</p>
+</td>
+<td width="33%" valign="top">
+<img src="docs/images/coach-day.png" alt="A coach's My day on a phone: a lesson starting in 15 minutes, its court and players, one checked in at the desk and first time here">
+<p><b>The coach's day.</b> A coach's phone opens on what's on now or next: the court, the players, who checked in at
+the desk and who's new. One tap says who's here.</p>
+</td>
+</tr>
+</table>
+
+<table>
+<tr>
 <td width="50%" valign="top">
 <img src="docs/images/staff-schedule.png" alt="The Schedule: six courts for the day, with bookings, open matches, a league night and who's unpaid">
 <p><b>Bookings and the schedule.</b> Every court for the day or week, what's on now and next, who has paid.
@@ -46,9 +61,9 @@ events. It installs from the club's own address.</p>
 players' levels, and the score counts, not only who won.</p>
 </td>
 <td width="33%" valign="top">
-<img src="docs/images/staff-phone.png" alt="The staff app on a phone: Today, with what's unpaid at the desk and a member's question">
+<img src="docs/images/staff-phone.png" alt="The staff app on a phone: Today, with each court right now, and the + tab for quick actions">
 <p><b>The staff app on a phone.</b> Today, the schedule, check-in and the people, from the desk or the court.
-What needs a person comes first.</p>
+The + tab opens quick actions: book, walk-in, check in, block a court, refund.</p>
 </td>
 </tr>
 </table>
