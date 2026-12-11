@@ -11,15 +11,19 @@ export function Teams({ m, preview }: { m: Match; preview: (a: string, i: unknow
   const mt = m.match_teams!, pid = me.value!.person.id, shown = mt.pick === "joined" ? mt.joined : mt.fair;
   const who = (p: Side["a"][number]) => `${p.name}${p.person_id === pid ? ` (${t("ui.you_label")})` : ""}`;
   const names = (x: Side["a"]) => x.map((p) => p.name).join(" & ");
-  const team = (x: Side["a"]) => <ul class="plain team">{x.map((p) => <li><span class={p.person_id === pid ? "avatar me" : "avatar"} aria-hidden="true">{initials(p.name)}</span><span>{who(p)}{p.level !== null ? <span class="meta"> {p.level.toFixed(2)}</span> : null}</span></li>)}</ul>;
+  const team = (x: Side["a"]) => <ul class="plain team">{x.map((p) => <li><span class={p.person_id === pid ? "avatar me" : "avatar"} aria-hidden="true">{initials(p.name)}</span><span>{who(p)}{p.level !== null ? <span class="meta"> {p.level.toFixed(2)}</span> : p.level_hidden ? <span class="meta"> {t("ui.level_hidden")}</span> : null}</span></li>)}</ul>;
   return (
     <section class={mt.pick ? "card teams-card chosen" : "card teams-card"} aria-labelledby="teams-title">
       <div class="section-head"><h2 id="teams-title">{t(mt.if_join ? "ui.teams_if_join" : mt.pick ? "ui.teams_title" : "ui.teams_suggested")}</h2>
-        {Math.abs(shown.a_chance - 50) <= 5 && <span class="tag fit-great">{t("ui.teams_even")}</span>}</div>
+        {shown.a_chance !== null && Math.abs(shown.a_chance - 50) <= 5 && <span class="tag fit-great">{t("ui.teams_even")}</span>}</div>
       <div class="teams">{team(shown.a)}<span class="vs" aria-hidden="true">{t("ui.versus")}</span>{team(shown.b)}</div>
-      <p class="chance"><span class="meta">{t("ui.chance_to_win")}</span><strong>{shown.a_chance}%</strong><strong>{shown.b_chance}%</strong></p>
-      <div class="odds" aria-hidden="true"><span style={{ width: `${shown.a_chance}%` }} /></div>
-      <p class="meta">{mt.same ? t("ui.teams_same") : mt.pick !== "joined" ? t("ui.teams_as_joined_odds", { a: names(mt.joined.a), b: names(mt.joined.b), x: mt.joined.a_chance, y: mt.joined.b_chance }) : ""} {t("ui.teams_pairs_rule")}</p>
+      {/* The chances come from all four levels: not shown while one of them is hidden from me (level_privacy.ts). */}
+      {shown.a_chance !== null ? <>
+        <p class="chance"><span class="meta">{t("ui.chance_to_win")}</span><strong>{shown.a_chance}%</strong><strong>{shown.b_chance}%</strong></p>
+        <div class="odds" aria-hidden="true"><span style={{ width: `${shown.a_chance}%` }} /></div>
+      </> : <p class="meta">{t("ui.chances_hidden")}</p>}
+      <p class="meta">{mt.same ? t("ui.teams_same") : mt.pick !== "joined" ? (mt.joined.a_chance !== null ? t("ui.teams_as_joined_odds", { a: names(mt.joined.a), b: names(mt.joined.b), x: mt.joined.a_chance, y: mt.joined.b_chance! })
+        : t("ui.teams_as_joined_plain", { a: names(mt.joined.a), b: names(mt.joined.b) })) : ""} {t("ui.teams_pairs_rule")}</p>
       {mt.can_pick && !mt.same && <div class="seg-buttons" role="group" aria-labelledby="teams-title">
         <button type="button" class={mt.pick !== "joined" ? "on" : undefined} aria-pressed={mt.pick === "fair"} onClick={() => preview("booking.set_teams", { booking_id: m.id, teams: "fair" })}>{t("ui.teams_use")}</button>
         <button type="button" class={mt.pick === "joined" ? "on" : undefined} aria-pressed={mt.pick === "joined"} onClick={() => preview("booking.set_teams", { booking_id: m.id, teams: "joined" })}>{t("ui.teams_keep_joined")}</button>

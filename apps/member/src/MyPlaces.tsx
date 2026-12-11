@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { Icon, api, dollars, EmptyState, lang, t, shortTime, usePreview, clubTime } from "@kumi/ui";
+import { Icon, api, dollars, EmptyState, lang, t, shortTime, usePreview, clubTime, serverNow } from "@kumi/ui";
 import { confirmPaid, isConfirming, PaySheet, useConfirming } from "./Pay.tsx";
 import { weeklyLaterLine, type WeeklyLater } from "./weekly_later.ts";
 import { formatLocale } from "@kumi/i18n/format";
@@ -92,6 +92,8 @@ function MyBookings({ provider, ready, onPaid, onLoaded }: { provider: string | 
           {import.meta.env.DEV && b.pending_payment_id && provider === "test" && <button class="small" onClick={async () => { await api(`/dev/payments/${b.pending_payment_id}/settle`, {}); load(); }}>{t("ui.pay_test")}</button>}
           {b.open_match_id ? <><a class="small" href={`/match/${b.open_match_id}`}>{t("ui.see_match")}</a>{" "}</>
             : b.kind === "court" && b.status === "confirmed" && <><a class="small" href={`/match/${b.id}`}>{t("ui.players_and_score")}</a>{" "}</>}
+          {/* Played: straight to its score (Score.tsx), as the score messages go. */}
+          {b.kind === "court" && b.status === "confirmed" && new Date(b.start) <= new Date(serverNow()) && <><a class="small" href={`/match/${b.id}/score`}>{t("ui.score_open")}</a>{" "}</>}
           {b.invite_code && <><button class="small" onClick={() => share(b)}><Icon name="user-plus" />{t("ui.invite_others")}</button>{copied === b.id && <span class="meta"> {t("ui.link_copied")}</span>}</>}
           {" "}<a class="small" href={`/my/bookings/${b.id}/calendar.ics`} download={`${b.code}.ics`}>{t("ui.add_calendar")}</a>
           {b.mine && b.status === "confirmed" && <>{" "}<button class="small" onClick={() => preview("booking.cancel", { booking_id: b.id })}>{t("ui.cancel_booking_member")}</button></>}

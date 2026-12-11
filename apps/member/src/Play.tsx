@@ -17,7 +17,7 @@ import { MatchAlert } from "./Alerts.tsx";
 export type Match = {
   id: string; court: string; location: string; time_zone: string; start: string; end: string; host: string | null; host_is_me: boolean; open: boolean; cancelled: boolean; rated: boolean; listed: boolean;
   level_min: string; level_max: string; outside_band: "ask" | "closed"; note: string | null; gender?: Gender | null; share_cents: number; spots_left: number; my_level: number | null;
-  players: { id?: string; name: string | null; level: number | null; host: boolean; added?: boolean; paying: boolean; saved: boolean; leaving: boolean; no_show?: boolean; record?: Rec }[];
+  players: { id?: string; name: string | null; level: number | null; level_hidden?: boolean; host: boolean; added?: boolean; paying: boolean; saved: boolean; leaving: boolean; no_show?: boolean; record?: Rec }[];
   // Any other court booking shows here too: is_match is false, and a court booked in full has its players named.
   is_match: boolean; whole: boolean; players_link: string | null; can_name: boolean; can_rate: boolean;
   // Cancelled: what came back of what I paid, by where it went (card, desk, credit, playtomic).
@@ -25,9 +25,9 @@ export type Match = {
   can: "join" | "ask" | "closed" | null; started: boolean; late_window: boolean; no_show_window: boolean;
   me: { seat_id: string; added: boolean; pending_payment_id: string | null; held_until: string | null; leaving: boolean; saved: boolean; paid: boolean; sub: boolean; offer: { id: string; code: string; to_name: string | null } | null } | null;
   request: { id: string; status: string } | null;
-  requests: { id: string; display_name: string; level: number | null; note: string | null; record: Rec }[]; invite_code: string | null;
+  requests: { id: string; display_name: string; level: number | null; level_hidden?: boolean; note: string | null; record: Rec }[]; invite_code: string | null;
   result: { id: string; status: string; sets: { a: number; b: number }[]; a: string[]; b: string[]; confirm_by: string | null; rated: boolean; my_side: "a" | "b" | null; can_confirm: boolean; can_dispute: boolean } | null;
-  teams: { a: { name: string }[]; b: { name: string }[]; odds: string } | null; can_score: boolean; four: { person_id: string; name: string }[];
+  teams: { a: { name: string }[]; b: { name: string }[]; odds: string | null } | null; can_score: boolean; four: { person_id: string; name: string }[];
   // The teams card: the fair teams and as joined, each side's chance, the organiser's choice (null: a suggestion).
   match_teams: { pick: "fair" | "joined" | null; fair: Side; joined: Side; same: boolean; together: boolean; if_join: boolean; can_pick: boolean } | null;
   // What comes back to someone who can't make it after the deadline, in percent (About this match).
@@ -38,7 +38,8 @@ type Rec = { no_shows: number; late_leaves: number };
 // The teams card and About this match (MatchMore.tsx): loaded with a match's page, not with the first screen.
 const Teams = lazyPage(() => import("./MatchMore.tsx").then((x) => x.Teams));
 const AboutMatch = lazyPage(() => import("./MatchMore.tsx").then((x) => x.AboutMatch));
-export type Side = { a: { person_id: string; name: string; level: number | null }[]; b: { person_id: string; name: string; level: number | null }[]; a_chance: number; b_chance: number };
+// A level hidden from me (its player chose so) is null with level_hidden, and then the chances, worked out from all four, are null too.
+export type Side = { a: { person_id: string; name: string; level: number | null; level_hidden?: boolean }[]; b: { person_id: string; name: string; level: number | null; level_hidden?: boolean }[]; a_chance: number | null; b_chance: number | null };
 /** "1 no-show, 2 late cancellations (90 days)", or nothing for a clean record. */
 const recText = (r?: Rec) => (r && (r.no_shows || r.late_leaves) ? t("ui.player_record", { no_shows: r.no_shows, late: r.late_leaves }) : "");
 const band = (m: Match) => `${Number(m.level_min).toFixed(2)}-${Number(m.level_max).toFixed(2)}`;
@@ -60,7 +61,7 @@ function Facts({ m }: { m: Match }) {
     <p class="meta">{t(m.rated ? "ui.rated_label" : "ui.friendly_label")}</p>
     {m.is_match && !m.cancelled && <progress class="fill" max={total} value={taken} aria-label={t("ui.n_places_taken", { taken, total })} />}
     <h2 class="small-head">{t("ui.players")}</h2>
-    <ul class="plain people">{m.players.map((p) => <li><span class="avatar" aria-hidden="true">{initials(p.name)}</span><span>{p.name}{p.level !== null ? ` · ${p.level.toFixed(2)}` : ""}{p.host ? ` · ${t("ui.host")}` : ""}{p.paying ? ` · ${t("ui.paying")}` : ""}
+    <ul class="plain people">{m.players.map((p) => <li><span class="avatar" aria-hidden="true">{initials(p.name)}</span><span>{p.name}{p.level !== null ? ` · ${p.level.toFixed(2)}` : p.level_hidden ? ` · ${t("ui.level_hidden")}` : ""}{p.host ? ` · ${t("ui.host")}` : ""}{p.paying ? ` · ${t("ui.paying")}` : ""}
       {p.saved ? ` · ${t("ui.place_saved_for")}` : ""}{p.leaving ? ` · ${t("ui.cant_make_it_tag")}` : ""}{p.no_show ? ` · ${t("ui.didnt_come")}` : ""}
       {recText(p.record) && <span class="meta"> · {recText(p.record)}</span>}</span></li>)}
       {Array.from({ length: m.spots_left }, () => <li class="meta"><span class="avatar open" aria-hidden="true" /><span>{t(m.is_match ? "ui.open_place" : "ui.player_not_named")}</span></li>)}</ul>
@@ -182,12 +183,12 @@ export function MatchPage({ id }: { id: string }) {
       </section>}
       {!m.is_match && !m.cancelled && <Players m={m} preview={preview} />}
       {m.match_teams && <Teams m={m} preview={preview} />}
-      <Result m={m} preview={preview} />
+      <Result m={m} />
       {m.is_match && !m.cancelled && !m.started && <AboutMatch m={m} />}
       {m.is_match && m.host_is_me && !m.cancelled && <section class="card">
         <h2>{t("ui.requests")}</h2>
         {m.requests.length === 0 ? <p class="meta">{t("ui.no_requests")}</p> : <ul class="plain">{m.requests.map((r) => (
-          <li class="row"><span>{r.display_name} · {lv(r.level)}{recText(r.record) ? <span class="meta"> · {recText(r.record)}</span> : null}{r.note ? <><br /><span class="meta">{r.note}</span></> : null}</span>
+          <li class="row"><span>{r.display_name} · {r.level_hidden ? t("ui.level_hidden") : lv(r.level)}{recText(r.record) ? <span class="meta"> · {recText(r.record)}</span> : null}{r.note ? <><br /><span class="meta">{r.note}</span></> : null}</span>
             <span><button class="small primary" onClick={() => preview("booking.answer_ask", { request_id: r.id, approve: true })}>{t("ui.yes")}</button>{" "}
               <button class="small" onClick={() => preview("booking.answer_ask", { request_id: r.id, approve: false })}>{t("ui.no")}</button></span></li>))}</ul>}
         {m.invite_code && <p><button onClick={share}>{copied ? t("ui.link_copied") : t("ui.copy_match_link")}</button></p>}
@@ -249,39 +250,24 @@ function Players({ m, preview }: { m: Match; preview: (a: string, i: unknown) =>
   );
 }
 
-/** The score: fair teams before it's played, the form to enter it, and then confirming or disputing it. */
-function Result({ m, preview }: { m: Match; preview: (a: string, i: unknown) => Promise<void> }) {
-  const pid = me.value!.person.id, others = m.four.filter((p) => p.person_id !== pid);
-  const [partner, setPartner] = useState(""), [sets, setSets] = useState([["", ""], ["", ""], ["", ""]]), [note, setNote] = useState(""), [disputing, setDisputing] = useState(false);
+/** The score on the match's page: fair teams and my level's stakes before it's played, then the score and where it
+ *  stands, with the way to its own screen (Score.tsx), where it's added, confirmed, fixed or disputed. */
+function Result({ m }: { m: Match }) {
   const pair = (names: string[]) => names.join(" & ");
   const r = m.result;
   if (!r && !m.can_score && !m.teams && !m.stakes) return null;
-  const filled = sets.filter(([us, them]) => us !== "" && them !== "").map(([us, them]) => ({ us: Number(us), them: Number(them) }));
   return (
     <section class="card card-form">
       <h2>{t("ui.score")}</h2>
-      {!r && m.teams && !m.match_teams && <p class="meta">{t("ui.fair_teams", { a: pair(m.teams.a.map((p) => p.name)), b: pair(m.teams.b.map((p) => p.name)), odds: m.teams.odds })}</p>}
+      {!r && m.teams && !m.match_teams && <p class="meta">{m.teams.odds ? t("ui.fair_teams", { a: pair(m.teams.a.map((p) => p.name)), b: pair(m.teams.b.map((p) => p.name)), odds: m.teams.odds })
+        : t("ui.fair_teams_no_odds", { a: pair(m.teams.a.map((p) => p.name)), b: pair(m.teams.b.map((p) => p.name)) })}</p>}
       {!r && m.stakes && <p class="meta">{t("ui.level_stakes", { now: m.stakes.now.toFixed(2), win: m.stakes.win.toFixed(2), lose: m.stakes.lose.toFixed(2) })}</p>}
       {r && <>
         <p><strong>{pair(r.a)} {r.sets.map((s) => `${s.a}-${s.b}`).join(" ")} {pair(r.b)}</strong></p>
         <p class="meta">{r.status === "awaiting_confirmation" ? t("ui.score_waiting", { names: pair(r.b), time: r.confirm_by ? shortTime(r.confirm_by) : "" })
-          : r.status === "confirmed" ? t(r.rated ? "ui.score_confirmed_rated" : "ui.score_confirmed_friendly") : t("ui.score_disputed")}
-          {r.status === "confirmed" && r.rated && <> <a href="/level">{t("ui.see_my_level")}</a></>}</p>
-        {r.can_confirm && <button class="primary" onClick={() => preview("result.confirm", { game_id: r.id, person_id: pid })}>{t("ui.confirm_score")}</button>}{" "}
-        {r.can_dispute && !disputing && <button onClick={() => setDisputing(true)}>{t("ui.dispute_score")}</button>}
-        {disputing && r.can_dispute && <>
-          <label>{t("ui.dispute_why")}<input value={note} maxLength={300} onInput={(e) => setNote(e.currentTarget.value)} /></label>
-          <button disabled={note.trim().length < 3} onClick={() => preview("result.dispute", { game_id: r.id, person_id: pid, note: note.trim() })}>{t("ui.preview")}</button>
-        </>}
+          : r.status === "confirmed" ? t(r.rated ? "ui.score_confirmed_rated" : "ui.score_confirmed_friendly") : t("ui.score_disputed")}</p>
       </>}
-      {!r && m.can_score && <>
-        <label>{t("ui.played_with")}<select value={partner} onChange={(e) => setPartner(e.currentTarget.value)}><option value="">{t("ui.choose")}</option>
-          {others.map((p) => <option value={p.person_id}>{p.name}</option>)}</select></label>
-        {sets.map(([us, them], k) => <div class="court-row" role="group" aria-label={t("ui.set_n", { n: k + 1 })}>
-          <label>{t("ui.set_us", { n: k + 1 })}<input type="number" min={0} max={99} inputMode="numeric" value={us} onInput={(e) => setSets(sets.map((x, j) => (j === k ? [e.currentTarget.value, x[1]!] : x)))} /></label>
-          <label>{t("ui.set_them", { n: k + 1 })}<input type="number" min={0} max={99} inputMode="numeric" value={them} onInput={(e) => setSets(sets.map((x, j) => (j === k ? [x[0]!, e.currentTarget.value] : x)))} /></label></div>)}
-        <button class="primary" disabled={!partner || !filled.length} onClick={() => preview("result.enter", { booking_id: m.id, person_id: pid, partner_id: partner, sets: filled })}>{t("ui.preview")}</button>
-      </>}
+      {(r || m.can_score) && <p><a class={m.can_score || r?.can_confirm ? "button primary" : "button"} href={`/match/${m.id}/score`}>{t(m.can_score ? "ui.score_open" : "ui.score_see")}</a></p>}
     </section>
   );
 }

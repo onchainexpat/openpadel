@@ -19,6 +19,8 @@ const Learn = lazyPage(() => import("./Programs.tsx").then((m) => m.Learn));
 const ProgramPage = lazyPage(() => import("./Programs.tsx").then((m) => m.ProgramPage));
 const Lessons = lazyPage(() => import("./Programs.tsx").then((m) => m.LessonsPage));
 const Competitions = lazyPage(() => import("./Competitions.tsx").then((m) => m.Competitions));
+// Add the score: a court game's own screen (results), from its match page, the booking and the score messages.
+const ScorePage = lazyPage(() => import("./Score.tsx").then((m) => m.ScorePage));
 const GiftCards = lazyPage(() => import("./GiftCards.tsx").then((m) => m.GiftCards));
 const Passes = lazyPage(() => import("./Passes.tsx").then((m) => m.Passes));
 const Family = lazyPage(() => import("./Family.tsx").then((m) => m.Family));
@@ -112,6 +114,7 @@ export function App() {
         <Route path="/membership" component={Membership} />
         <Route path="/play" component={Play} />
         <Route path="/match/:id" component={MatchPage} />
+        <Route path="/match/:id/score" component={ScorePage} />
         <Route path="/friends" component={Friends} />
         <Route path="/friend/:code" component={FriendLink} />
         <Route path="/take/:code" component={TakePlace} />

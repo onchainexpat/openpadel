@@ -13,7 +13,9 @@ export type L = { rating: { level: string; provisional: boolean; floor: string |
   review: { open: { created_at: string; note: string | null; kind: string; claim: { platform: string } | null } | null; next_at: string | null; every: number };
   // A starting level brought from another app (level_import.ts), every level brought (claims), and what they can still do.
   import: { at: string; level: number; platform: string; explanation: string; claim_id: string | null } | null; can_remove: boolean; can_claim: boolean; games: number; line: number;
-  platforms: Platform[]; claims: Claim[] };
+  platforms: Platform[]; claims: Claim[];
+  // Who can see it (level_privacy.ts): their own choice; staff and coaches always do. `own`: it's their own level.
+  shown_to: "club" | "players" | "me"; own: boolean };
 
 /** Where the number is in the other app: a phone with a profile page, the level and how sure the app is marked. Drawn
  *  plainly, like no app in particular; the words under it say where to look in that app. */
@@ -160,7 +162,7 @@ export function MyLevel() {
           : <>
             <p class="meta">{t("ui.review_help", { count: rv.every })}</p>
             <label>{t("ui.review_note")}<textarea maxLength={500} value={note} onInput={(e) => setNote(e.currentTarget.value)} /></label>
-            <button onClick={() => preview("level.request_review", { person_id: pid, ...(note.trim() ? { note: note.trim() } : {}) })}>{t("ui.ask_review")}</button>
+            <button onClick={() => preview("level.request_review", { person_id: pid, ...(note.trim() ? { note: note.trim() } : {}) })}>{t("ui.ask_review_free")}</button>
           </>}
       </section>
       {d.events.length > 0 && <section class="card"><h2>{t("ui.history")}</h2><ul class="plain level-moves">{d.events.map((e) => {
@@ -168,6 +170,16 @@ export function MyLevel() {
         return <li><span class="level-why"><span class="meta">{when(e.at)}</span> {e.explanation}</span>
           {mv && <span class={`level-move ${mv.kind}`}>{mv.kind === "floor" ? t("ui.level_move_floor") : mv.text}</span>}</li>;
       })}</ul></section>}
+      {d.own && <section class="card">
+        <h2>{t("ui.level_settings")}</h2>
+        <label>{t("ui.level_shown_to_title")}<select value={d.shown_to} onChange={(e) => {
+          // Nothing changes before the preview's Confirm: the box shows what's saved until then.
+          const v = e.currentTarget.value; e.currentTarget.value = d.shown_to; void preview("level.shown_to", { person_id: pid, shown_to: v });
+        }}>
+          {(["club", "players", "me"] as const).map((k) => <option value={k}>{t(`level.shown_to.${k}`)}</option>)}
+        </select></label>
+        <p class="meta">{t("ui.level_shown_to_help")}</p>
+      </section>}
       <section class="card">
         <h2>{t("ui.level_how_title")}</h2>
         <ul class="level-how">
