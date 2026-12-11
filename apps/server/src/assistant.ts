@@ -216,7 +216,7 @@ async function keep(db: Db, personId: string, chatId: string | null, surface: Su
 
 type Me = { id: string; display_name: string; locale: string; method?: string } | null;
 export interface AssistantRouteDeps { db: Db; now: () => Date; model: ModelClient | null; me: (c: Context<any>) => Me; lang: (c: Context<any>) => Lang;
-  reads: (who: { id: string; locale: string }) => { read: (path: string) => Promise<unknown>; readStaff: (path: string) => Promise<unknown> } }
+  reads: (who: { id: string; locale: string }, o?: { memberOnly?: boolean }) => { read: (path: string) => Promise<unknown>; readStaff: (path: string) => Promise<unknown> } }
 
 export function assistantRoutes(deps: AssistantRouteDeps) {
   const app = new Hono(), { db, now } = deps, busy = new Set<string>(), used = new Map<string, number[]>();
@@ -275,7 +275,7 @@ export function assistantRoutes(deps: AssistantRouteDeps) {
     busy.add(m.id);
     try {
       const who = { id: m.id, display_name: m.display_name, locale: deps.lang(c) };
-      const door: TurnDeps["door"] = (w, limited, opts) => { const r = deps.reads(w); return mcpServerFor(db, w, now, r.read, r.readStaff, limited, opts); };
+      const door: TurnDeps["door"] = (w, limited, opts) => { const r = deps.reads(w, { memberOnly: Boolean(limited) || Boolean(opts.memberOnly) }); return mcpServerFor(db, w, now, r.read, r.readStaff, limited, opts); };
       return c.json(await assistantTurn({ db, model: deps.model, now, door }, who, grant, surface, chatId, text));
     } finally { busy.delete(m.id); }
   });

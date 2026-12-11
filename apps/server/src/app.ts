@@ -360,9 +360,10 @@ export function makeApp(deps: AppDeps) {
   app.route("/", serviceRoutes({ db, now, publicUrl, production: deps.production ?? false, me: (c) => c.get("me"), lang: (c) => c.get("lang"), resources: mcpAt, ...(deps.serviceFetch ? { fetch: deps.serviceFetch } : {}) }));
   /** What the door reads for a person: the members' app's reads as them, and for staff the staff screens' reads with
    *  their own checks, never through support access (reads.ts). */
-  const doorReads = (who: { id: string; locale: string }) => {
+  const doorReads = (who: { id: string; locale: string }, o: { memberOnly?: boolean } = {}) => {
     const lang = isLang(who.locale) ? who.locale : "en";
-    const reads = memberRoutes(db, () => ({ id: who.id }), () => lang, { production: deps.production ?? false, now });
+    // Held to a member's reach (a connection limited since, or the members' Ask openPadel): reads levels as a member.
+    const reads = memberRoutes(db, () => ({ id: who.id }), () => lang, { production: deps.production ?? false, now, memberOnly: Boolean(o.memberOnly) });
     reads.onError((e) => { throw e; });
     const staffReads = readRoutes(db, () => ({ id: who.id, locale: lang }), () => lang, { assistant: true, production: deps.production ?? false });
     staffReads.onError((e) => { throw e; });
@@ -371,11 +372,11 @@ export function makeApp(deps: AppDeps) {
   app.all("/mcp", async (c) => {
     const who = await bearerPerson(db, c.req.header("authorization"), mcpAt, now());
     if (!who) return c.json({ error: "unauthorized" }, 401, { "www-authenticate": `Bearer resource_metadata="${new URL(mcpResourceOf(mcpAt, c.req.url)).origin}/.well-known/oauth-protected-resource/mcp", scope="kumi"` });
-    const { read, readStaff } = doorReads(who);
     // Never further than the person allowed when they connected it: a role given since, or a second step the club
     // now asks for, and it works as a member's until they connect it again (assistant_reach.ts).
     // A club agent's reach is its role, capped as it acts (permissions.ts): nothing of a person's to hold back.
     const limited = who.agent_id ? null : await connectionReach(db, who.grant_id, who.id, now());
+    const { read, readStaff } = doorReads(who, { memberOnly: Boolean(limited) });
     return handleMcp(c.req.raw, await mcpServerFor(db, who, now, read, readStaff, limited));
   });
   // Ask openPadel, the hosted assistant: the same door, opened in-process for the person signed in (assistant.ts).

@@ -1,7 +1,7 @@
 // What a signed-in member reads about themselves and the club's open programs.
 import { Hono, type Context } from "hono";
-import type { Lang } from "@kumi/i18n";
-import { openCardOnFile, checkCardOnFile, itsTimeNow, messageInLang, readerLang, creditBalance, creditHistory, giftCardsOf, passesFor, passesOf, passProducts, myCompetitions, clubNewsAnswer, icsCalendar, inLang, trSql, lessonCoaches, lessonTimes, levelOptions, importOptions, stageProof, claimProof, PROOF_MAX_BYTES, membersFrom, programPerks, programPrices, checkCardSetup, coveredBy, membershipDue, periodCents, currentWaiver, findFriends, inviteByCode, juniorsOf, manages, householdOf, waiverStatus, friendsOf, personByFriendCode, ENTER_DAYS, isPushEndpoint, levelStakes, pushKeys, subscribePush, unsubscribePush, gameView, joinRule, levelOf, openCardSetup, playerRecord, suggestTeams, bookingTeams, TestProvider, currentPolicy, daysAhead, endDay, freeCourts, KumiError, localDate, planCounts, paidFor, paymentProvider, quote, runAsSystem, shares, type Db, approveKidRequest, checkFamilyCard, familyCardFor, openFamilyCardSetup, kidOf, managersOf, monthSpent, paymentsWhat, deleteCheck, exportData, exportRun, mayCheck, searchFacts, factIn, questionList, questionThread, deadlineSql, findPlayers, assistantsOf, memberPlan, seriesOf, promoOff, welcomeFacts, welcomeSeen, movedIn, textOf, alertsOf, clubPhoneShown, whatsappCard } from "@kumi/core";
+import { both, type Lang } from "@kumi/i18n";
+import { openCardOnFile, checkCardOnFile, itsTimeNow, messageInLang, readerLang, creditBalance, creditHistory, giftCardsOf, passesFor, passesOf, passProducts, myCompetitions, clubNewsAnswer, icsCalendar, inLang, trSql, lessonCoaches, lessonTimes, levelOptions, importOptions, stageProof, claimProof, PROOF_MAX_BYTES, membersFrom, programPerks, programPrices, checkCardSetup, coveredBy, membershipDue, periodCents, currentWaiver, findFriends, inviteByCode, juniorsOf, manages, householdOf, waiverStatus, friendsOf, personByFriendCode, ENTER_DAYS, isPushEndpoint, levelStakes, pushKeys, subscribePush, unsubscribePush, gameView, joinRule, levelOf, openCardSetup, playerRecord, suggestTeams, bookingTeams, TestProvider, currentPolicy, daysAhead, endDay, freeCourts, KumiError, localDate, planCounts, paidFor, paymentProvider, quote, runAsSystem, shares, type Db, approveKidRequest, checkFamilyCard, familyCardFor, openFamilyCardSetup, kidOf, managersOf, monthSpent, paymentsWhat, deleteCheck, exportData, exportRun, mayCheck, searchFacts, factIn, questionList, questionThread, deadlineSql, findPlayers, assistantsOf, memberPlan, seriesOf, promoOff, welcomeFacts, welcomeSeen, movedIn, textOf, alertsOf, clubPhoneShown, whatsappCard, hiddenLevels, scoreScreen, type Asker } from "@kumi/core";
 import { amenitiesInOrder } from "@kumi/i18n/amenities";
 import { sql } from "kysely";
 import { chatRoutes } from "./chats.ts";
@@ -12,10 +12,13 @@ import { memberCardRoutes } from "./connectors.ts";
 type Me = { id: string } | null;
 /** Learning, under the members' Learn tab; every other kind of program (socials, tournaments, leagues) is an event, under Play. */
 const LEARN_KINDS = ["clinic", "course"];
-export function memberRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Context<any>) => Lang, opts: { production: boolean; now?: () => Date }) {
+export function memberRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Context<any>) => Lang, opts: { production: boolean; now?: () => Date; memberOnly?: boolean }) {
   const app = new Hono();
-  const now = opts.now ?? (() => new Date());
+  const now = opts.now ?? (() => new Date()), clock = now;
   const who = (c: Context<any>) => { const m = me(c); if (!m) throw new KumiError("error.signed_out", {}, 401); return m.id; };
+  /** Whose levels the reader may see (level_privacy.ts): as staff only when they read as staff, never through a
+   *  connection held to a member's reach (the door's memberOnly). */
+  const reader = (pid: string): Asker => ({ personId: pid, memberOnly: Boolean(opts.memberOnly) });
   /** Whom a page is for: the member, or (?for=) one of the juniors they manage. */
   const forWhom = async (c: Context<any>) => {
     const pid = who(c), f = c.req.query("for");
@@ -322,29 +325,41 @@ export function memberRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Cont
       .where("place_offer.booking_player_id", "=", mine.id).where("place_offer.status", "=", "offered").executeTakeFirst() : undefined;
     // The host sees each player's record (no-shows and late leaves, 90 days), and so does anyone asking.
     const record = host ? await playerRecord(db, [...places.map((x) => x.person_id!).filter(Boolean)]) : new Map();
-    const now = Date.now(), start = new Date(b.start).getTime();
+    // Levels as each player lets this reader see them (level_privacy.ts): a hidden one is "Level hidden", and anything
+    // worked out from all four (the chances, my level's stakes) is left out while one of them is hidden.
+    const hidden = await hiddenLevels(db, reader(pid), places.map((x) => x.person_id));
+    // The club's clock (opts.now), as every read here should: tests and the demo run it at a fixed time.
+    const now = clock().getTime(), start = new Date(b.start).getTime();
     const request = await db.selectFrom("join_request").select(["id", "status"]).where("booking_id", "=", b.id).where("person_id", "=", pid).orderBy("created_at", "desc").limit(1).executeTakeFirst();
     // Open to join: before the deadline, or after it when staff opened a late leaver's place again.
-    const level = await levelOf(db, pid), open = b.is_match && b.status === "confirmed" && (!b.settled_at || reopened) && new Date(b.start) > new Date();
+    const level = await levelOf(db, pid), open = b.is_match && b.status === "confirmed" && (!b.settled_at || reopened) && start > now;
     const requests = host ? await db.selectFrom("join_request").innerJoin("person", "person.id", "join_request.person_id").select(["join_request.id", "join_request.person_id", "person.display_name", "join_request.level", "join_request.note"])
       .where("join_request.booking_id", "=", b.id).where("join_request.status", "=", "requested").orderBy("join_request.created_at").execute() : [];
+    for (const h of await hiddenLevels(db, reader(pid), requests.map((r) => r.person_id))) hidden.add(h);
     const asking = host ? await playerRecord(db, requests.map((r) => r.person_id)) : new Map();
     // The score, once someone has entered it; before that, the fairest teams for the four.
     const gid = (await db.selectFrom("game").select("id").where("booking_id", "=", b.id).where("status", "!=", "void").executeTakeFirst())?.id;
     const g = gid ? await gameView(db, gid) : null, side = g ? (g.a.some((x) => x.person_id === pid) ? "a" : g.b.some((x) => x.person_id === pid) ? "b" : null) : null;
     const result = g ? { id: g.id, status: g.status, sets: g.sets, a: g.a.map((x) => x.display_name), b: g.b.map((x) => x.display_name), confirm_by: g.confirm_by, rated: g.rated, my_side: side,
       can_confirm: side === "b" && g.status === "awaiting_confirmation",
-      can_dispute: Boolean(side) && (g.status === "awaiting_confirmation" || (g.status === "confirmed" && Boolean(g.editable_until && g.editable_until > new Date()))) } : null;
+      can_dispute: Boolean(side) && (g.status === "awaiting_confirmation" || (g.status === "confirmed" && Boolean(g.editable_until && g.editable_until.getTime() > now))) } : null;
     const four = places.filter((x) => !x.leaving_at && x.person_id);
-    const teams = !g && !cancelled && four.length === 4 ? await suggestTeams(db, b.id) : null;
+    const anyHidden = four.some((x) => hidden.has(x.person_id!));
+    const suggested = !g && !cancelled && four.length === 4 ? await suggestTeams(db, b.id) : null;
+    const teams = suggested ? { ...suggested, odds: anyHidden ? null : suggested.odds } : null;
     // The teams card: fair teams and as joined, each side's chance, and the organiser's choice. With three in and a
     // place for me, the teams if I join.
     const ifJoin = !g && !cancelled && !mine && open && b.players === 4 && taken === 3;
     const bt = !g && !cancelled && (four.length === 4 || ifJoin) && now < start ? await bookingTeams(db, b.id, ifJoin ? pid : undefined) : null;
-    const match_teams = bt ? { pick: bt.pick, fair: bt.fair, joined: bt.joined, same: bt.same, together: bt.together, if_join: ifJoin && four.length === 3, can_pick: host && four.length === 4 } : null;
+    type Side = NonNullable<Awaited<ReturnType<typeof bookingTeams>>>["fair"];
+    const masked = (t: Side) => {
+      const lv = (x: Side["a"][number]) => hidden.has(x.person_id) ? { ...x, level: null, level_hidden: true } : x;
+      return { a: t.a.map(lv), b: t.b.map(lv), a_chance: anyHidden ? null : t.a_chance, b_chance: anyHidden ? null : t.b_chance };
+    };
+    const match_teams = bt ? { pick: bt.pick, fair: masked(bt.fair), joined: masked(bt.joined), same: bt.same, together: bt.together, if_join: ifJoin && four.length === 3, can_pick: host && four.length === 4 } : null;
     // A rated match not played yet: what it could do to my level, once the four are known (or I'd make the fourth).
     const playing = mine && !mine.leaving_at && !mine.replaces;
-    const stakes = b.rated && !g && !cancelled && now < start && (playing || (!mine && open && taken === b.players - 1)) ? await levelStakes(db, b.id, pid) : null;
+    const stakes = b.rated && !g && !cancelled && now < start && !anyHidden && (playing || (!mine && open && taken === b.players - 1)) ? await levelStakes(db, b.id, pid) : null;
     // Cancelled: what came back of what I paid, by where it went (as the cancellation said).
     const back = cancelled && mine ? Object.fromEntries((await db.selectFrom("refund").innerJoin("payment", "payment.id", "refund.payment_id")
       .select(["refund.destination", (eb) => eb.fn.sum<string>("refund.amount_cents").as("c")]).where("payment.booking_player_id", "=", mine.id).where("refund.status", "!=", "failed")
@@ -353,7 +368,7 @@ export function memberRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Cont
     const late = b.is_match && late_sub_refund_percent !== null ? { sub: late_sub_refund_percent, filled: Math.max(late_filled_refund_percent ?? 0, late_empty_refund_percent ?? 0), empty: late_empty_refund_percent ?? 0 } : null;
     return { ...rest, host_is_me: host, open, cancelled, share_cents: shares(b.price_cents, b.players).each, spots_left: cancelled ? 0 : Math.max(0, b.players - taken), my_level: level,
       started: now >= start, late_window: !cancelled && now >= start - 3 * 3600_000 && now <= start + 30 * 60_000, no_show_window: !cancelled && now >= start && now <= start + 48 * 3600_000,
-      players: places.map((x) => ({ id: host ? x.id : undefined, name: x.display_name, level: x.level === null ? null : Number(x.level), host: x.person_id === organiser_id, ...(b.is_match ? {} : { added: Boolean(x.added_by) }),
+      players: places.map((x) => ({ id: host ? x.id : undefined, name: x.display_name, level: x.level === null || hidden.has(x.person_id!) ? null : Number(x.level), ...(hidden.has(x.person_id!) ? { level_hidden: true } : {}), host: x.person_id === organiser_id, ...(b.is_match ? {} : { added: Boolean(x.added_by) }),
         paying: Boolean(x.held_until), saved: Boolean(x.saved_by && !x.paid_id), leaving: Boolean(x.leaving_at), no_show: host ? x.no_show : undefined,
         record: host && x.person_id !== organiser_id ? record.get(x.person_id!) ?? { no_shows: 0, late_leaves: 0 } : undefined })),
       can: mine || !open || taken >= b.players ? null : joinRule({ level_min: b.level_min!, level_max: b.level_max!, outside_band: b.outside_band! }, level),
@@ -363,7 +378,7 @@ export function memberRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Cont
       can_rate: host && !b.is_match && !cancelled && !g,
       me: mine ? { seat_id: mine.id, added: Boolean(mine.added_by) && !g && !cancelled, pending_payment_id: mine.pending_payment_id, held_until: mine.held_until, leaving: Boolean(mine.leaving_at), saved: Boolean(mine.saved_by && !mine.paid_id), paid: Boolean(mine.paid_id),
         sub: Boolean(mine.replaces), offer: offer ? { id: offer.id, code: offer.code, to_name: offer.to_name } : null } : null, request: request ?? null,
-      requests: requests.map(({ person_id, ...r }) => ({ ...r, level: r.level === null ? null : Number(r.level), record: asking.get(person_id) ?? { no_shows: 0, late_leaves: 0 } })),
+      requests: requests.map(({ person_id, ...r }) => ({ ...r, level: r.level === null || hidden.has(person_id) ? null : Number(r.level), ...(hidden.has(person_id) ? { level_hidden: true } : {}), record: asking.get(person_id) ?? { no_shows: 0, late_leaves: 0 } })),
       invite_code: host ? invite_code : null, result, teams, match_teams, late, stakes,
       can_score: Boolean(mine && !cancelled && !mine.leaving_at && !mine.replaces && !g && four.length === 4 && now >= start && now <= start + ENTER_DAYS * 86400_000),
       four: mine ? four.map((x) => ({ person_id: x.person_id, name: x.display_name })) : [] };
@@ -400,7 +415,7 @@ export function memberRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Cont
       .where("open_match.listed", "=", true).where("booking.status", "=", "confirmed").where("court_time.active", "=", true)
       .where((eb) => eb.or([eb("booking.settled_at", "is", null), eb.exists(eb.selectFrom("booking_player").select("booking_player.id").whereRef("booking_player.booking_id", "=", "booking.id")
         .where("booking_player.removed_at", "is", null).where("booking_player.leaving_at", "is not", null).where("booking_player.fill_refund_percent", "is not", null))]))
-      .where(sql<boolean>`lower(court_time.during) > now()`).orderBy(sql`lower(court_time.during)`).limit(100).execute();
+      .where(sql<boolean>`lower(court_time.during) > ${now()}`).orderBy(sql`lower(court_time.during)`).limit(100).execute();
     return c.json((await Promise.all(ids.map((r) => matchView(r.id, pid)))).filter(Boolean));
   });
   // A "take my place" link: the place and match, whose it is, and whether this person can take it.
@@ -420,6 +435,13 @@ export function memberRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Cont
   // One match: listed ones for anyone signed in; one kept to its link, for its players and whoever has the link.
   // Plugins' cards on a game's page and on the member's own profile (connectors.ts).
   app.route("/", memberCardRoutes(db, who, lang));
+  // A court's score screen (results.ts scoreScreen): its players and organiser only; anyone else hears it isn't there.
+  app.get("/matches/:id/score", async (c) => {
+    const pid = who(c), id = c.req.param("id");
+    const s = /^[0-9a-f-]{36}$/i.test(id) ? await scoreScreen(db, id, reader(pid), now(), lang(c)) : null;
+    if (!s) throw new KumiError("error.not_found", { thing: both("thing.result") }, 404);
+    return c.json(s);
+  });
   app.get("/matches/:id", async (c) => {
     const pid = who(c), m = await matchView(c.req.param("id"), pid);
     const code = (await db.selectFrom("booking").select("invite_code").where("id", "=", c.req.param("id")).executeTakeFirst())?.invite_code;
@@ -684,7 +706,8 @@ export function memberRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Cont
     const floorSet = rating?.floor == null ? null : await db.selectFrom("rating_event").select("at").where("person_id", "=", pid).where("sport", "=", "padel").where("kind", "=", "floor")
       .orderBy("id", "desc").limit(1).executeTakeFirst();
     const imports = await importOptions(db, pid);
-    return c.json({ rating: rating ? { ...rating, floor_since: floorSet?.at ?? null } : null,
+    const shownTo = (await db.selectFrom("person").select("level_shown_to").where("id", "=", pid).executeTakeFirstOrThrow()).level_shown_to;
+    return c.json({ rating: rating ? { ...rating, floor_since: floorSet?.at ?? null } : null, shown_to: shownTo, own: pid === who(c),
       events: events.map((e) => ({ at: e.at, kind: e.kind, level_before: e.level_before, level_after: e.level_after, explanation: (e.explanation as Record<string, string>)[l] ?? "" })),
       ...await levelOptions(db, pid, new Date()), ...imports, import: imports.import ? { ...imports.import, explanation: imports.import.explanation[l] } : null,
       claims: imports.claims.map((x) => ({ ...x, shown: x.shown[l] })) });
