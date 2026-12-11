@@ -1,7 +1,7 @@
 // What a signed-in member reads about themselves and the club's open programs.
 import { Hono, type Context } from "hono";
 import { both, type Lang } from "@kumi/i18n";
-import { openCardOnFile, checkCardOnFile, itsTimeNow, messageInLang, readerLang, creditBalance, creditHistory, giftCardsOf, passesFor, passesOf, passProducts, myCompetitions, clubNewsAnswer, icsCalendar, inLang, trSql, lessonCoaches, lessonTimes, levelOptions, importOptions, stageProof, claimProof, PROOF_MAX_BYTES, membersFrom, programPerks, programPrices, checkCardSetup, coveredBy, membershipDue, periodCents, currentWaiver, findFriends, inviteByCode, juniorsOf, manages, householdOf, waiverStatus, friendsOf, personByFriendCode, ENTER_DAYS, isPushEndpoint, levelStakes, pushKeys, subscribePush, unsubscribePush, gameView, joinRule, levelOf, openCardSetup, playerRecord, suggestTeams, bookingTeams, TestProvider, currentPolicy, daysAhead, endDay, freeCourts, KumiError, localDate, planCounts, paidFor, paymentProvider, quote, runAsSystem, shares, type Db, approveKidRequest, checkFamilyCard, familyCardFor, openFamilyCardSetup, kidOf, managersOf, monthSpent, paymentsWhat, deleteCheck, exportData, exportRun, mayCheck, searchFacts, factIn, questionList, questionThread, deadlineSql, findPlayers, assistantsOf, memberPlan, seriesOf, promoOff, welcomeFacts, welcomeSeen, movedIn, textOf, alertsOf, clubPhoneShown, whatsappCard, hiddenLevels, scoreScreen, type Asker } from "@kumi/core";
+import { openCardOnFile, checkCardOnFile, itsTimeNow, messageInLang, readerLang, creditBalance, creditHistory, giftCardsOf, passesFor, passesOf, passProducts, myCompetitions, clubNewsAnswer, icsCalendar, inLang, trSql, lessonCoaches, lessonTimes, ratesFor, levelOptions, importOptions, stageProof, claimProof, PROOF_MAX_BYTES, membersFrom, programPerks, programPrices, checkCardSetup, coveredBy, membershipDue, periodCents, currentWaiver, findFriends, inviteByCode, juniorsOf, manages, householdOf, waiverStatus, friendsOf, personByFriendCode, ENTER_DAYS, isPushEndpoint, levelStakes, pushKeys, subscribePush, unsubscribePush, gameView, joinRule, levelOf, openCardSetup, playerRecord, suggestTeams, bookingTeams, TestProvider, currentPolicy, daysAhead, endDay, freeCourts, KumiError, localDate, planCounts, paidFor, paymentProvider, quote, runAsSystem, shares, type Db, approveKidRequest, checkFamilyCard, familyCardFor, openFamilyCardSetup, kidOf, managersOf, monthSpent, paymentsWhat, deleteCheck, exportData, exportRun, mayCheck, searchFacts, factIn, questionList, questionThread, deadlineSql, findPlayers, assistantsOf, memberPlan, seriesOf, promoOff, welcomeFacts, welcomeSeen, movedIn, textOf, alertsOf, clubPhoneShown, whatsappCard, hiddenLevels, scoreScreen, type Asker } from "@kumi/core";
 import { amenitiesInOrder } from "@kumi/i18n/amenities";
 import { sql } from "kysely";
 import { chatRoutes } from "./chats.ts";
@@ -231,11 +231,14 @@ export function memberRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Cont
   });
   // ---- Private lessons ----
   // The coaches members can book, with their rates and photo (never their contact details).
+  // Each length at the price this member pays (a coach's member price while they have a membership, ratesFor): the
+  // same lessonRate that lesson.request charges.
   app.get("/my/lessons/coaches", async (c) => {
-    who(c);
+    const me = who(c), now = new Date();
     const p = await currentPolicy(db);
-    return c.json({ coaches: (await lessonCoaches(db)).filter((x) => x.lessons && Object.keys(x.rates).length)
-      .map(({ photo_id, translations, ...x }) => ({ ...x, bio: inLang(x.bio, translations, "bio", lang(c)), photo: photo_id ? `/public/photos/${photo_id}` : null })),
+    const coaches = (await lessonCoaches(db)).filter((x) => x.lessons && Object.keys(x.rates).length);
+    return c.json({ coaches: await Promise.all(coaches.map(async ({ photo_id, translations, member_rates, ...x }) => ({ ...x, rates: await ratesFor(db, { rates: x.rates, member_rates }, me, now),
+      bio: inLang(x.bio, translations, "bio", lang(c)), photo: photo_id ? `/public/photos/${photo_id}` : null }))),
       time_zone: (await db.selectFrom("club").select("time_zone").executeTakeFirstOrThrow()).time_zone, split_deadline_hours: p.split_deadline_hours, free_cancel_hours: p.free_cancel_hours, late_refund_percent: p.late_refund_percent });
   });
   // When a coach gives a lesson of a length on a club date: their hours, less time off and what they're doing, with a court free.

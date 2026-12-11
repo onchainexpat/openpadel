@@ -74,7 +74,7 @@ test("a private lesson at the desk: the coach's rate for everyone, a court picke
     places: [{ guest_name: "Walk-in Sam", paid: true }, { person_id: people.Ann }], paid_method: "terminal", note: "First lesson" });
   assert.equal(p.status, 200, JSON.stringify(p.json));
   const words = p.json.summary as string;
-  assert.match(words, /Book a 60-minute lesson with Kim for 2 players: Court 1, .*\. \$90\.00, court included, the same for members and anyone else\./);
+  assert.match(words, /Book a 60-minute lesson with Kim for 2 players: Court 1, .*\. \$90\.00, court included\./);
   assert.match(words, /Walk-in Sam pays it all\./);
   assert.match(words, /Players: Ann\./);
   assert.match(words, /Paid at the desk on the club's card reader: Walk-in Sam, \$90\.00\./);

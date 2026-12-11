@@ -4,7 +4,7 @@ import { Hono, type Context } from "hono";
 
 import { sql } from "kysely";
 import { both, dateTime, plainAmount, t, type Key, type Lang } from "@kumi/i18n";
-import { myDay, decide, getAction, moneyBooks, lessonCoaches, lessonTimes, taxSplit, isUuid, onDate, weekdayOf, coachOwners, itsTimeNow, inLang, moveInStatus, archiveOf, comparison, takeOverCandidates, typeKey, creditBalance, competitionView, seriesOf, membershipDue, toGiveBack, assistantsOf, personEmailProblem, blockSeriesAt, coachEarnings, coachSchedule, coachItem, coachStudents, rosterOf, ATTENDANCE_HOURS, STUDENT_DAYS, coveredBy, currentPolicy, currentWaiver, householdOf, waiverStatus, endDay, levelQueue, importOptions, MOVE_DAYS, MOVE_LIMIT, REVIEW_EVERY_DAYS, SELF_ADJUST_GAMES, SELF_ADJUST_MAX, clubLine, sessionPlayers, freeCourts, gameView, KumiError, localDate, occupied, courtOpenings, courtOpeningsOn, atLocal, spanOf, PLAYTOMIC, paidFor, coveredFor, planCounts, quote, shownOdds, standings, type Db, type Owners, kidOf, monthSpent, rulesText, questionList, questionThread, searchFacts, memberPlan, planNamesOf, levelOf, levelsOf, managersOf, segmentMembers, type Filters, membersFrom, publishCheck, COACH_AREAS, staffReach, roleCatalogue, secondYesView, roleGrantsView, activeFactor, recoveryLeft, staffAlerts, currentAnswerer, factIn, textingOn, textingRegistration, textUsage, usageView, supportRoleKeys, promoOff, clubPhoneShown, moveState, broughtTotals, broughtPeople, upcomingCompared, claimQueue, claimProof, clubNewsList, moveFilesStatus, MOVE_SYSTEMS, type MoveSystem } from "@kumi/core";
+import { myDay, coachesPage, coachCan, coachPay, coverSuggestions, datesNeedingCover, decide, getAction, moneyBooks, lessonCoaches, lessonTimes, taxSplit, isUuid, onDate, weekdayOf, coachOwners, itsTimeNow, inLang, moveInStatus, archiveOf, comparison, takeOverCandidates, typeKey, creditBalance, competitionView, seriesOf, membershipDue, toGiveBack, assistantsOf, personEmailProblem, blockSeriesAt, coachEarnings, coachSchedule, coachItem, coachStudents, rosterOf, ATTENDANCE_HOURS, STUDENT_DAYS, coveredBy, currentPolicy, currentWaiver, householdOf, waiverStatus, endDay, levelQueue, importOptions, MOVE_DAYS, MOVE_LIMIT, REVIEW_EVERY_DAYS, SELF_ADJUST_GAMES, SELF_ADJUST_MAX, clubLine, sessionPlayers, freeCourts, gameView, KumiError, localDate, occupied, courtOpenings, courtOpeningsOn, atLocal, spanOf, PLAYTOMIC, paidFor, coveredFor, planCounts, quote, shownOdds, standings, type Db, type Owners, kidOf, monthSpent, rulesText, questionList, questionThread, searchFacts, memberPlan, planNamesOf, levelOf, levelsOf, managersOf, segmentMembers, type Filters, membersFrom, publishCheck, COACH_AREAS, staffReach, roleCatalogue, secondYesView, roleGrantsView, activeFactor, recoveryLeft, staffAlerts, currentAnswerer, factIn, textingOn, textingRegistration, textUsage, usageView, supportRoleKeys, promoOff, clubPhoneShown, moveState, broughtTotals, broughtPeople, upcomingCompared, claimQueue, claimProof, clubNewsList, moveFilesStatus, MOVE_SYSTEMS, type MoveSystem } from "@kumi/core";
 import { textingStatusText } from "./texting.ts";
 import { proofResponse } from "./level_proof.ts";
 import { shortContact } from "./mcp.ts";
@@ -27,13 +27,13 @@ type Me = { id: string; locale: string } | null;
 /** The read areas the coach role gives (roles.ts COACH_AREAS; the staff app shows a coach the same). */
 export const COACH_READS = COACH_AREAS;
 /** And, outside those, the pages that answer a coach about themselves: their own earnings, and a question count of 0. */
-const COACH_ALSO = /^\/staff\/(coach-earnings(\.csv)?|questions\/count)$/;
+const COACH_ALSO = /^\/staff\/(coach-earnings(\.csv)?|coach-pay(\.csv)?|questions\/count)$/;
 /** Who reads a date's night (its draw, players and scores): whoever runs its draw or scores, or sets its levels after it. */
 const NIGHT_READ = ["draw.generate", "game.score", "level.set_session"];
 const READ_AREAS: [RegExp, string][] = [
   [/^\/staff\/(people\/[^/]+\/level|levels|sessions\/[^/]+\/levels|scores)/, "levels"],
   [/^\/staff\/club-news\//, "club_news"], [/^\/staff\/(people|tags|chats|customers)/, "members"], [/^\/staff\/(programs|sessions|roster)/, "programs"], [/^\/staff\/memberships/, "memberships"],
-  [/^\/staff\/(reports|money\/books|coach-earnings|payments|receipts|desk|move-in)/, "money"], [/^\/staff\/(settings|roles|vault|usage|plugins|processors|connectors)/, "settings"],
+  [/^\/staff\/(reports|money\/books|coach-earnings|coach-pay|payments|receipts|desk|move-in)/, "money"], [/^\/staff\/(settings|roles|vault|usage|plugins|processors|connectors)/, "settings"],
   [/^\/staff\/(questions|facts|broadcast|broadcasts|segments|templates)/, "messages"], [/^\/staff\/(grid|month|quote|lesson-coaches|lesson-times|mirror|alerts|block-series|bookings|weekly-courts)/, "bookings"],
   [/^\/staff\/(coaches|my-schedule|my-day|students|calendar-link)/, "coaches"],
 ];
@@ -131,34 +131,32 @@ export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Contex
   };
 
   // ---- Coaches ----
-  // Everyone with the coach role, with their profile (if they have one yet), lesson hours and time off coming
-  // up. Front desk and up see them all; a coach sees their own.
+  // The Coaches page (core coaches_page.ts): every coach with today's state, their week, time-off asks waiting with the
+  // dates they affect and the cover suggested, their profile, hours and time off, and what the coach role can change.
+  // Front desk and up see them all; a coach sees their own. Rates and pay settings are changed by owners and managers.
   app.get("/staff/coaches", async (c) => {
-    const m = me(c)!, roles = await rolesOf(m.id), all = deskUp(roles);
+    const m = me(c)!, roles = await rolesOf(m.id), all = deskUp(roles), l = lang(c), now = opts.now?.() ?? new Date();
     if (!all && !roles.includes("coach")) throw new KumiError("error.staff_only", {}, 403);
-    const people = await db.selectFrom("person_role").innerJoin("role", "role.id", "person_role.role_id").innerJoin("person", "person.id", "person_role.person_id")
-      .select(["person.id", "person.display_name"]).distinct().where("role.key", "=", "coach").where("person_role.active", "=", true).where("person.status", "!=", "archived")
-      .$if(!all, (q) => q.where("person.id", "=", m.id)).orderBy("person.display_name").execute();
-    const ids = people.length ? people.map((p) => p.id) : ["00000000-0000-0000-0000-000000000000"];
-    const profiles = await db.selectFrom("coach").selectAll().where("person_id", "in", ids).execute();
-    const hours = await db.selectFrom("coach_hours").select(["coach_id", "location_id", "weekday", "starts", "ends"]).where("coach_id", "in", ids).where("active", "=", true).orderBy("weekday").orderBy("starts").execute();
-    const off = await db.selectFrom("coach_time_off").select(["id", "coach_id", "note", sql<Date>`lower(during)`.as("start"), sql<Date>`upper(during)`.as("end")])
-      .where("coach_id", "in", ids).where("active", "=", true).where(sql<boolean>`upper(during) > now()`).orderBy(sql`lower(during)`).execute();
-    const tz = await clubTz(), day = (d: Date) => localDate(new Date(d), tz), t5 = (x: string) => x.slice(0, 5);
+    const page = await coachesPage(db, { now, only: all ? null : m.id });
     const policy = await currentPolicy(db), locations = await db.selectFrom("location").select(["id", "name"]).where("archived_at", "is", null).orderBy("name").execute();
-    return c.json({ can_edit_all: all, lengths: policy.lengths, locations, coaches: people.map((p) => {
-      const pr = profiles.find((x) => x.person_id === p.id);
-      return { id: p.id, name: p.display_name, profile: pr ? { ...pr, photo: pr.photo_id ? `/public/photos/${pr.photo_id}` : null } : null,
-        hours: hours.filter((h) => h.coach_id === p.id).map((h) => ({ location_id: h.location_id, weekday: h.weekday, starts: t5(h.starts), ends: t5(h.ends) })),
-        time_off: off.filter((o) => o.coach_id === p.id).map((o) => ({ id: o.id, note: o.note, from: day(o.start), to: day(new Date(new Date(o.end).getTime() - 1)) })) };
-    }) });
+    const can = await coachCan(db), word = (a: string) => t(l, `action.${a}` as Key);
+    // How to reach a coach (Message): their email, for front desk and up.
+    const emails = all ? new Map((await db.selectFrom("person").select(["id", "email"]).where("id", "in", page.coaches.length ? page.coaches.map((x) => x.id) : ["00000000-0000-0000-0000-000000000000"]).execute()).map((p) => [p.id, p.email])) : new Map();
+    // Coach pay (/staff/coach-pay): owners, managers and the accountant read everyone's, a coach their own.
+    return c.json({ ...page, can_edit_all: all, lengths: policy.lengths, locations, pay: roles.some((r) => ["owner", "manager", "accountant", "coach"].includes(r)),
+      coach_can: { can: can.can.map((x) => ({ ...x, title: word(x.action) })), cannot: can.cannot.map((a) => ({ action: a, title: word(a) })) },
+      coaches: page.coaches.map((x) => ({ ...x, email: emails.get(x.id) ?? null,
+        requests: x.requests.map((r) => ({ ...r, dates: r.dates.map((d) => ({ ...d, cover: d.cover ? { ...d.cover, why: d.cover.why[l] } : null })) })) })) });
   });
   // The signed-in coach's lessons and sessions, for the next two weeks (and the last two days, while who came
   // can still be marked).
+  // Front desk and up open any coach's (?coach=, the Coaches page's Open in Calendar).
   app.get("/staff/my-schedule", async (c) => {
-    const m = me(c)!, now = new Date();
-    const rows = await coachSchedule(db, m.id, new Date(now.getTime() - ATTENDANCE_HOURS * 3600_000), new Date(now.getTime() + 14 * 864e5));
-    return c.json({ time_zone: await clubTz(), items: rows });
+    const m = me(c)!, now = new Date(), asked = c.req.query("coach");
+    const whose = asked && isUuid(asked) && asked !== m.id && deskUp(await rolesOf(m.id)) ? asked : m.id;
+    const rows = await coachSchedule(db, whose, new Date(now.getTime() - ATTENDANCE_HOURS * 3600_000), new Date(now.getTime() + 14 * 864e5));
+    const coach = whose === m.id ? null : await db.selectFrom("person").select(["id", "display_name as name"]).where("id", "=", whose).executeTakeFirst() ?? null;
+    return c.json({ time_zone: await clubTz(), items: rows, coach });
   });
   // The signed-in coach's day (the CoachToday board, core coach_day.ts): what's on now or next with its players and what
   // they need to know of each, the rest of today, the dates today they're the best one to cover, and the no-show rule.
@@ -213,6 +211,28 @@ export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Contex
       ...r.sessions.map((x) => [x.coach, t(l, "csv.session"), at(x.start), x.minutes, x.name, t(l, "csv.status_held"), "", "", ""]),
     ].sort((a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[2]).localeCompare(String(b[2]))).map((row) => row.map(csvCell).join(","));
     c.header("content-type", "text/csv; charset=utf-8"); c.header("content-disposition", `attachment; filename="${await clubFileStem(db)}-coaches-${r.from}-to-${r.to}.csv"`);
+    return c.body([head.join(","), ...lines].join("\r\n") + "\r\n");
+  });
+
+  // Coach pay for a month so far (core coach_pay.ts): a report and a file for payroll, never a payment. Owners, managers
+  // and the accountant see every coach; a coach sees their own.
+  async function pay(c: Context<any>) {
+    const m = me(c)!, roles = await rolesOf(m.id), all = roles.some((r) => ["owner", "manager", "accountant"].includes(r)), now = opts.now?.() ?? new Date();
+    if (!all && !roles.includes("coach")) throw new KumiError("error.staff_only", {}, 403);
+    const month = c.req.query("month") ?? localDate(now, await clubTz()).slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new KumiError("error.invalid_input", { details: "month (YYYY-MM)" }, 400);
+    return { ...(await coachPay(db, month, now, all ? undefined : [m.id])), all };
+  }
+  app.get("/staff/coach-pay", async (c) => c.json(await pay(c)));
+  app.get("/staff/coach-pay.csv", async (c) => {
+    // English column names for every reader, as in every download; amounts as plain numbers in the club's currency.
+    const r = await pay(c), l = "en" as const, num = (n: number | null) => (n === null ? "" : plainAmount(n));
+    const head = ["coach", "group_hours", "group_rate", "group_pay", "held_hours", "lessons", "lessons_net", "share_pct", "lesson_share", "total", "check"].map((k) => t(l, `csv.pay_${k}` as Key));
+    const lines = r.coaches.map((x) => [x.coach, x.group_hours, num(x.group_rate_cents), num(x.group_pay_cents), x.held.reduce((n, h) => n + h.hours, 0), x.lessons, num(x.lessons_net_cents),
+      x.share_pct ?? "", num(x.lesson_share_cents), num(x.total_cents),
+      [...(x.held.length ? [t(l, "csv.pay_check_held")] : []), ...(x.pending.length ? [t(l, "csv.pay_check_pending")] : []), ...(x.missing.length ? [t(l, "csv.pay_check_missing")] : [])].join("; ") || t(l, "csv.pay_check_ok")]
+      .map(csvCell).join(","));
+    c.header("content-type", "text/csv; charset=utf-8"); c.header("content-disposition", `attachment; filename="${await clubFileStem(db)}-coach-pay-${r.month}.csv"`);
     return c.body([head.join(","), ...lines].join("\r\n") + "\r\n");
   });
 
@@ -999,13 +1019,22 @@ export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Contex
       .where("enrolment.program_id", "=", id).orderBy("enrolment.status").orderBy("enrolment.waitlist_position").orderBy("enrolment.created_at").execute();
     const offers = await db.selectFrom("waitlist_offer").select(["enrolment_id", "expires_at"]).where("outcome", "is", null).where("expires_at", ">", new Date())
       .where("enrolment_id", "in", roster.length ? roster.map((r) => r.id) : ["00000000-0000-0000-0000-000000000000"]).execute();
-    const club = await db.selectFrom("club").select("program_decide_hours").executeTakeFirstOrThrow();
-    const money = await seesProgramMoney(c, program.location_id), opens = await datesOpen(me(c)!.id, program.location_id, sessions);
+    const club = await db.selectFrom("club").select(["program_decide_hours", "time_zone"]).executeTakeFirstOrThrow();
+    const money = await seesProgramMoney(c, program.location_id), opens = await datesOpen(me(c)!.id, program.location_id, sessions), now = opts.now?.() ?? new Date();
+    // The series editor's Sessions: who came to each date, and a date whose coach is off with the cover suggested.
+    const sids = sessions.length ? sessions.map((s) => s.id) : ["00000000-0000-0000-0000-000000000000"];
+    const came = await db.selectFrom("attendance").select(["session_id", sql<string>`count(*)`.as("n")]).where("session_id", "in", sids).where("came", "=", true).groupBy("session_id").execute();
+    const needing = (await datesNeedingCover(db, now, new Date(now.getTime() + 60 * 864e5))).filter((d) => d.program_id === id);
+    const cover = new Map<string, string | null>();
+    for (const d of needing) cover.set(d.session_id, (await coverSuggestions(db, d.session_id, now))[0]?.name ?? null);
+    const courtIds = await db.selectFrom("court_time").select(["session_id", "court_id"]).where("session_id", "in", sids).where("active", "=", true).execute();
     return c.json({
-      program, coaches, money, decide_hours: club.program_decide_hours,
+      program, coaches, money, decide_hours: club.program_decide_hours, time_zone: club.time_zone, now,
       // Signed up per date: each date's own places and how many have one.
-      sessions: sessions.map((s) => ({ ...s, courts: courts.filter((x) => x.session_id === s.id).map((x) => x.name), has_draw: draws.some((d) => d.session_id === s.id),
-        places: s.capacity_override ?? program.capacity, booked: roster.filter((r) => r.session_id === s.id && r.status === "booked").length, opens: opens.get(s.id)! })),
+      sessions: sessions.map((s) => ({ ...s, courts: courts.filter((x) => x.session_id === s.id).map((x) => x.name), court_ids: courtIds.filter((x) => x.session_id === s.id).map((x) => x.court_id).sort(),
+        has_draw: draws.some((d) => d.session_id === s.id), places: s.capacity_override ?? program.capacity,
+        booked: roster.filter((r) => (program.sign_up === "per_session" ? r.session_id === s.id : true) && r.status === "booked").length,
+        came: Number(came.find((x) => x.session_id === s.id)?.n ?? 0), needs_cover: cover.has(s.id), cover: cover.get(s.id) ?? null, opens: opens.get(s.id)! })),
       roster: money ? await Promise.all(roster.map(async (r) => ({ ...r, paid_cents: await coveredFor(db, r.id), offer_expires_at: offers.find((o) => o.enrolment_id === r.id)?.expires_at ?? null })))
         : roster.map((r) => ({ ...Object.fromEntries(Object.entries(r).filter(([k]) => !(PLACE_MONEY as readonly string[]).includes(k))), offer_expires_at: offers.find((o) => o.enrolment_id === r.id)?.expires_at ?? null })),
     });

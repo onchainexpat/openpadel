@@ -113,7 +113,7 @@ test("a program: a member price as money off, and the card asked for the member'
 });
 
 test("a lesson, split: the coach's rate with tax, and the organiser's part is what the card is asked for", async () => {
-  await run(db, "coach.set_profile", { person_id: people.Kim, bio: "Coach.", level_min: 1.5, level_max: 5, languages: ["en"], rates: [{ minutes: 60, cents: 8000 }], lessons: true, max_players: 4 }, as("Kim"), opts);
+  await run(db, "coach.set_profile", { person_id: people.Kim, bio: "Coach.", level_min: 1.5, level_max: 5, languages: ["en"], rates: [{ minutes: 60, cents: 8000 }], lessons: true, max_players: 4 }, owner, opts);
   await run(db, "coach.set_hours", { person_id: people.Kim, location_id: loc, stretches: [{ weekday: 4, starts: "09:00", ends: "12:00" }] }, as("Kim"), opts);
   const { c, paid } = await charged("lesson.request", { coach_id: people.Kim, starts_at: at("2026-12-03", "09:00"), minutes: 60, pay: "split", players: 2, person_id: people.Ann }, "Ann");
   assert.deepEqual(kinds(c).slice(0, 3), [["item", "Lesson with Kim, 60 minutes, court included", 8000], ["tax", "Sales tax (8.25%)", 660], ["total", "Total", 8660]]);

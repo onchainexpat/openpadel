@@ -42,12 +42,18 @@ before(async () => {
 });
 after(async () => drop());
 
-test("a coach's profile: only for the coach role; coaches keep their own, front desk any; a photo is checked by its bytes", async () => {
+test("a coach's profile: only for the coach role; coaches keep their own, front desk any; prices only owners and managers; a photo is checked by its bytes", async () => {
   await rejects(plan(db, "coach.set_profile", profile("Ann", []), owner, { now: NOW }), "error.not_a_coach", "Ann doesn't have the coach role. Give it on their page first.");
-  const r = await run(db, "coach.set_profile", profile("Kim", [{ minutes: 90, cents: 12500 }, { minutes: 60, cents: 9000 }]), as("Kim"), { now: NOW });
+  // A coach keeps their own profile, but not its prices (0.13: coach.set_rates is owners' and managers').
+  await rejects(plan(db, "coach.set_profile", profile("Kim", [{ minutes: 60, cents: 9000 }]), as("Kim"), { now: NOW }), "error.rates_managers");
+  await run(db, "coach.set_profile", profile("Kim", []), as("Kim"), { now: NOW });
+  const r = await run(db, "coach.set_profile", profile("Kim", [{ minutes: 90, cents: 12500 }, { minutes: 60, cents: 9000 }]), owner, { now: NOW });
   assert.equal(r.plan.summary.en, "Save Kim's coach profile. Members can book private lessons with them in the app, court included: 60 minutes: $90.00, 90 minutes: $125.00.");
+  await run(db, "coach.set_profile", { ...profile("Kim", [{ minutes: 90, cents: 12500 }, { minutes: 60, cents: 9000 }]), bio: "Ten years." }, as("Kim"), { now: NOW });   // the same prices: theirs to save
   await rejects(plan(db, "coach.set_profile", profile("Lou", []), as("Kim"), { now: NOW }), "error.forbidden_reason");   // not their own
-  await run(db, "coach.set_profile", { ...profile("Lou", [{ minutes: 60, cents: 8000 }]), lessons: false }, as("Fay"), { now: NOW });   // front desk: anyone's
+  await rejects(plan(db, "coach.set_profile", { ...profile("Lou", [{ minutes: 60, cents: 8000 }]), lessons: false }, as("Fay"), { now: NOW }), "error.rates_managers");   // front desk: anyone's profile, not prices
+  await run(db, "coach.set_profile", { ...profile("Lou", []), lessons: false }, as("Fay"), { now: NOW });
+  await run(db, "coach.set_profile", { ...profile("Lou", [{ minutes: 60, cents: 8000 }]), lessons: false }, owner, { now: NOW });
   await rejects(plan(db, "coach.set_photo", { person_id: people.Kim, photo: Buffer.from("<svg onload='x()'/>").toString("base64") }, as("Kim"), { now: NOW }), "error.photo_type", "Use a JPEG, PNG or WebP photo.");
   await rejects(plan(db, "coach.set_photo", { person_id: people.Kim, photo: Buffer.alloc(160_000, 1).toString("base64") }, as("Kim"), { now: NOW }), "error.invalid_input");   // too big to send
   const p = await run(db, "coach.set_photo", { person_id: people.Kim, photo: png.toString("base64") }, as("Kim"), { now: NOW });

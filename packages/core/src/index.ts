@@ -69,6 +69,8 @@ export * from "./coach_tools.ts";
 export * from "./coach_day.ts";
 export * from "./series_rules.ts";
 export * from "./series_editor.ts";
+export * from "./coach_pay.ts";
+export * from "./coaches_page.ts";
 export * from "./questions.ts";
 export * from "./chat.ts";
 export * from "./plain_text.ts";

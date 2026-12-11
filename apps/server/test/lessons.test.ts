@@ -36,7 +36,7 @@ before(async () => {
     await signIn(`${name.toLowerCase()}@example.test`);
   }
   for (const [who, role] of [["Kim", "coach"], ["Lou", "coach"], ["Fay", "front_desk"], ["Acc", "accountant"]] as const) await run(db, "role.assign", { person_id: people[who], role }, owner);
-  await run(db, "coach.set_profile", { person_id: people.Kim, bio: "Ten years <b>coaching</b> & drills.", level_min: 1.5, level_max: 4, languages: ["en", "es"], rates: [{ minutes: 60, cents: 9000 }], lessons: true, max_players: 4 }, as("Kim"));
+  await run(db, "coach.set_profile", { person_id: people.Kim, bio: "Ten years <b>coaching</b> & drills.", level_min: 1.5, level_max: 4, languages: ["en", "es"], rates: [{ minutes: 60, cents: 9000 }], lessons: true, max_players: 4 }, owner);
   photo = ((await run(db, "coach.set_photo", { person_id: people.Kim, photo: png.toString("base64") }, as("Kim"))).result as any).photo_id;
   await run(db, "coach.set_hours", { person_id: people.Kim, location_id: loc, stretches: [{ weekday: 3, starts: "09:00", ends: "11:00" }] }, as("Kim"));
 });

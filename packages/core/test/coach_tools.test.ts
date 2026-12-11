@@ -42,7 +42,7 @@ before(async () => {
   for (const who of ["Ann", "Ben"]) await run(db, "enrolment.join", { program_id: clinic, person_id: people[who] }, as(who), opts);
   await run(db, "enrolment.join", { program_id: clinic, person_id: mia }, as("Pat"), opts);
   // A lesson with Kim, booked and paid by Ann.
-  await run(db, "coach.set_profile", { person_id: people.Kim, bio: "Kim coaches.", level_min: 1, level_max: 5, languages: ["en"], rates: [{ minutes: 60, cents: 9000 }], lessons: true, max_players: 4 }, as("Kim"), opts);
+  await run(db, "coach.set_profile", { person_id: people.Kim, bio: "Kim coaches.", level_min: 1, level_max: 5, languages: ["en"], rates: [{ minutes: 60, cents: 9000 }], lessons: true, max_players: 4 }, owner, opts);
   await run(db, "coach.set_hours", { person_id: people.Kim, location_id: loc, stretches: [{ weekday: 4, starts: "08:00", ends: "12:00" }] }, as("Kim"), opts);
   const l = await run(db, "lesson.request", { coach_id: people.Kim, starts_at: LESSON.toISOString(), minutes: 60, pay: "whole", person_id: people.Ann }, as("Ann"), opts);
   lesson = (l.result as any).booking_id;

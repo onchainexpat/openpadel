@@ -57,7 +57,7 @@ before(async () => {
   courtPass = await make({ name: "5 courts up to an hour", covers: "courts", max_minutes: 60, price_cents: 17500, uses: 5 });
   lessonPass = await make({ name: "5 lessons", covers: "lessons", max_minutes: 60, price_cents: 40000, uses: 5 });
   // A coach who gives 60-minute lessons for $90 on Wednesday mornings.
-  await run(db, "coach.set_profile", { person_id: people.Kim, bio: "Kim has coached for ten years.", level_min: 1.5, level_max: 5, languages: ["en"], rates: [{ minutes: 60, cents: 9000 }], lessons: true, max_players: 4 }, as("Kim"), opts);
+  await run(db, "coach.set_profile", { person_id: people.Kim, bio: "Kim has coached for ten years.", level_min: 1.5, level_max: 5, languages: ["en"], rates: [{ minutes: 60, cents: 9000 }], lessons: true, max_players: 4 }, owner, opts);
   await run(db, "coach.set_hours", { person_id: people.Kim, location_id: loc, stretches: [{ weekday: 3, starts: "09:00", ends: "12:00" }] }, as("Kim"), opts);
 });
 after(async () => drop());

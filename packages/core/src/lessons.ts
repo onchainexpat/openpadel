@@ -20,6 +20,7 @@ import { currentPolicy, taxSplit } from "./prices.ts";
 import { paymentProvider } from "./money.ts";
 import { checkSlot, courtAndPlace, courtLocation, HOLD_MINUTES, newCode, notOwing, shares } from "./booking_pay.ts";
 import { requireWaiver, withManagers } from "./households.ts";
+import { memberPlan } from "./memberships.ts";
 import { charge, chargeAt, chargeLine, howPaid, taxLine, type ChargeLine } from "./charge.ts";
 
 const usd = (cents: number): Text => ({ en: money(cents, "en"), es: money(cents, "es") });
@@ -65,7 +66,25 @@ async function lessonCoach(db: Db | Trx, coachId: string) {
   const c = await db.selectFrom("coach").innerJoin("person", "person.id", "coach.person_id").selectAll("coach").select("person.display_name as name")
     .where("coach.person_id", "=", coachId).executeTakeFirst();
   if (!c || !c.active || !c.lessons || !(await isCoach(db, coachId))) throw new KumiError("error.coach_no_lessons", { coach: c?.name ?? "" });
-  return { ...c, rates: c.rates as Rates };
+  return { ...c, rates: c.rates as Rates, member_rates: (c.member_rates ?? {}) as Rates };
+}
+
+/** What a person pays for a lesson of this length with this coach: the coach's member price for it (coach.member_rates,
+ *  set by owners and managers) while they have a membership, otherwise the price everyone pays (coach.rates). Null when
+ *  the coach has no price for that length. `plan`: the membership's name, for the charge's "Member price" line. The
+ *  members' app shows lessons at this price and lesson.request charges it, so what's shown and what's paid agree. */
+export async function lessonRate(db: Db | Trx, c: { rates: Rates; member_rates?: Rates | null }, minutes: number, personId: string | null | undefined, now: Date) {
+  const full = c.rates[String(minutes)];
+  if (full === undefined) return null;
+  const member = c.member_rates?.[String(minutes)];
+  const plan = member !== undefined && member < full && personId ? await memberPlan(db, personId, now) : null;
+  return plan ? { cents: member!, full, plan: plan.name as string } : { cents: full, full, plan: null };
+}
+/** Each lesson length's price for this person (lessonRate), as the members' app lists them. */
+export async function ratesFor(db: Db | Trx, c: { rates: Rates; member_rates?: Rates | null }, personId: string | null, now: Date): Promise<Rates> {
+  const out: Rates = {};
+  for (const m of Object.keys(c.rates)) out[m] = (await lessonRate(db, c, Number(m), personId, now))!.cents;
+  return out;
 }
 
 /** What keeps a coach busy between `from` and `to`: their lessons (one being paid for counts until its hold
@@ -123,12 +142,12 @@ export async function lessonTimes(db: Db | Trx, i: { coachId: string; date: stri
 /** Coaches members can book, with what they show: never contact details. */
 export async function lessonCoaches(db: Db | Trx) {
   const rows = await db.selectFrom("coach").innerJoin("person", "person.id", "coach.person_id")
-    .select(["coach.person_id as id", "person.display_name as name", "coach.bio", "coach.translations", "coach.level_min", "coach.level_max", "coach.languages", "coach.rates", "coach.photo_id", "coach.lessons", "coach.max_players"])
+    .select(["coach.person_id as id", "person.display_name as name", "coach.bio", "coach.translations", "coach.level_min", "coach.level_max", "coach.languages", "coach.rates", "coach.member_rates", "coach.photo_id", "coach.lessons", "coach.max_players"])
     .where("coach.active", "=", true).where("person.status", "!=", "archived")
     .where((eb) => eb.exists(eb.selectFrom("person_role").innerJoin("role", "role.id", "person_role.role_id").select("person_role.id")
       .whereRef("person_role.person_id", "=", "coach.person_id").where("person_role.active", "=", true).where("role.key", "=", "coach")))
     .orderBy("person.display_name").execute();
-  return rows.map((r) => ({ ...r, rates: r.rates as Rates }));
+  return rows.map((r) => ({ ...r, rates: r.rates as Rates, member_rates: r.member_rates as Rates }));
 }
 
 // ---- The coach's own profile, hours and time off ----
@@ -138,26 +157,60 @@ const levelInput = z.nullable(z.number().check(z.minimum(0.5), z.maximum(7)));
 export const coachSetProfile = defineAction({
   name: "coach.set_profile", version: 1,
   input: z.object({ person_id: z.uuid(), bio: z.nullable(z.string().check(z.maxLength(600))), level_min: levelInput, level_max: levelInput,
-    languages: z.array(z.enum(["en", "es"])).check(z.minLength(1), z.maxLength(2)), rates: ratesInput,
+    languages: z.array(z.enum(["en", "es"])).check(z.minLength(1), z.maxLength(2)),
+    rates: z.optional(ratesInput.check(z.describe("The lesson prices everyone pays. Only owners and managers change them (coach.set_rates); left out, they stay as they are."))),
     lessons: z.boolean().check(z.describe("Whether members can book private lessons with this coach in the app.")), max_players: z.number().check(z.int(), z.minimum(1), z.maximum(4)),
     translations: translationsInput("coach") }),
   async plan(ctx, i) {
     const name = await nameOf(ctx.db, i.person_id);
     if (!(await isCoach(ctx.db, i.person_id))) throw new KumiError("error.not_a_coach", { name });
     if (i.level_min !== null && i.level_max !== null && i.level_max < i.level_min) throw new KumiError("error.bad_band");
-    if (new Set(i.rates.map((r) => r.minutes)).size !== i.rates.length) throw new KumiError("error.rate_twice");
-    const existing = await ctx.db.selectFrom("coach").select("person_id").where("person_id", "=", i.person_id).executeTakeFirst();
+    const existing = await ctx.db.selectFrom("coach").select(["person_id", "rates"]).where("person_id", "=", i.person_id).executeTakeFirst();
     const read = existing ? (await readRow(ctx.db, "coach", i.person_id, "thing.coach")).read : null;
-    const rates = ratesText(Object.fromEntries(i.rates.map((r) => [String(r.minutes), r.cents])));
+    const now = (existing?.rates ?? {}) as Rates, given = i.rates ? Object.fromEntries(i.rates.map((r) => [String(r.minutes), r.cents])) as Rates : now;
+    if (i.rates && new Set(i.rates.map((r) => r.minutes)).size !== i.rates.length) throw new KumiError("error.rate_twice");
+    // Prices are owners' and managers' (coach.set_rates): a coach or the desk keeps the profile, the prices stay.
+    const same = Object.keys(given).length === Object.keys(now).length && Object.entries(given).every(([m, c]) => now[m] === c);
+    if (!same && !(await mayAlso(ctx.db, ctx.actor, "coach.set_rates", { locationId: null, ownerIds: [i.person_id], at: ctx.now }))) throw new KumiError("error.rates_managers", {}, 403);
+    const rates = ratesText(given);
     return { title: both("action.coach.set_profile"), reads: read ? [read] : [], ownerIds: [i.person_id], undo: { kind: "reversible" },
-      summary: both(i.lessons && i.rates.length ? "plan.coach.profile_lessons" : "plan.coach.profile_no_lessons", { name, rates }) };
+      summary: both(i.lessons && Object.keys(given).length ? "plan.coach.profile_lessons" : "plan.coach.profile_no_lessons", { name, rates }) };
   },
   async apply(ctx, i) {
     const row = { bio: i.bio?.trim() || null, level_min: i.level_min === null ? null : i.level_min.toFixed(2), level_max: i.level_max === null ? null : i.level_max.toFixed(2), languages: i.languages,
-      rates: JSON.stringify(Object.fromEntries(i.rates.map((r) => [String(r.minutes), r.cents]))), lessons: i.lessons, max_players: i.max_players, active: true };
+      ...(i.rates ? { rates: JSON.stringify(Object.fromEntries(i.rates.map((r) => [String(r.minutes), r.cents]))) } : {}), lessons: i.lessons, max_players: i.max_players, active: true };
     const existing = await ctx.trx.selectFrom("coach").select(["person_id", "translations"]).where("person_id", "=", i.person_id).executeTakeFirst();
     const translations = JSON.stringify(mergeTranslations(existing?.translations, i.translations));
     if (existing) await ctx.update("coach", i.person_id, { ...row, translations }); else await ctx.insert("coach", { person_id: i.person_id, ...row, translations });
+    return null;
+  },
+});
+
+/** A coach's lesson prices: what everyone pays for each length (court included), and what members pay, where that's
+ *  less. Owners and managers only (the coach's and the desk's 'coach.*' doesn't reach it, migration 145). */
+export const coachSetRates = defineAction({
+  name: "coach.set_rates", version: 1,
+  input: z.object({ person_id: z.uuid(), rates: ratesInput,
+    member_rates: ratesInput.check(z.describe("What members pay for a length, where it's less than everyone's price. A length left out: members pay the same.")) }),
+  async plan(ctx, i) {
+    const { row, read } = await readRow(ctx.db, "coach", i.person_id, "thing.coach");
+    const name = await nameOf(ctx.db, i.person_id);
+    for (const list of [i.rates, i.member_rates]) if (new Set(list.map((r) => r.minutes)).size !== list.length) throw new KumiError("error.rate_twice");
+    const rates = Object.fromEntries(i.rates.map((r) => [String(r.minutes), r.cents])) as Rates, member = Object.fromEntries(i.member_rates.map((r) => [String(r.minutes), r.cents])) as Rates;
+    for (const [m, c] of Object.entries(member)) {
+      if (rates[m] === undefined) throw new KumiError("error.member_rate_no_rate", { minutes: both("ui.minutes", { count: Number(m) }) });
+      if (c > rates[m]!) throw new KumiError("error.member_price_higher");
+    }
+    const was = { rates: row.rates as Rates, member: (row.member_rates ?? {}) as Rates };
+    const eq = (a: Rates, b: Rates) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([m, c]) => b[m] === c);
+    if (eq(rates, was.rates) && eq(member, was.member)) throw new KumiError("error.nothing_changed");
+    const summary = join([both("plan.coach.rates", { name, rates: ratesText(rates) }), Object.keys(member).length ? both("plan.coach.member_rates", { rates: ratesText(member) }) : both("plan.coach.member_rates_same")], " ");
+    // Lessons already booked keep the price they were booked at.
+    return { title: both("action.coach.set_rates"), summary, reads: [read], ownerIds: [i.person_id], undo: { kind: "reversible" } };
+  },
+  async apply(ctx, i) {
+    await ctx.update("coach", i.person_id, { rates: JSON.stringify(Object.fromEntries(i.rates.map((r) => [String(r.minutes), r.cents]))),
+      member_rates: JSON.stringify(Object.fromEntries(i.member_rates.map((r) => [String(r.minutes), r.cents]))) });
     return null;
   },
 });
@@ -310,7 +363,7 @@ export const lessonRequest = defineAction({
   // The player's (a junior's parents'): what they owe is theirs. Without a court named, the preview picks one, and its place.
   owners: async (db, i) => ({ ownerIds: await withManagers(db, [i.person_id]), locationId: await courtLocation(db, i.court_id) }),
   async plan(ctx, i) {
-    const c = await lessonCoach(ctx.db, i.coach_id), rate = c.rates[String(i.minutes)];
+    const c = await lessonCoach(ctx.db, i.coach_id), priced = await lessonRate(ctx.db, c, i.minutes, i.person_id, ctx.now), rate = priced?.cents;
     if (i.person_id === i.coach_id) throw new KumiError("error.own_lesson");
     await notOwing(ctx.db, i.person_id, ctx.actor, ctx.now);
     await requireWaiver(ctx, i.person_id);
@@ -336,7 +389,10 @@ export const lessonRequest = defineAction({
       : both("plan.lesson.request_split", { ...p, share: usd(s.organiser), players: both("count.players", { count: players }), others: usd(s.each), hours: both("count.hours", { count: policy.split_deadline_hours }) });
     // Line by line, from the same rate, tax and shares apply charges (charge.ts).
     const due = i.pay === "whole" ? total : s.organiser;
-    const lines: (ChargeLine | null)[] = [chargeLine("item", "charge.lesson", { coach: c.name, minutes: i.minutes }, club.prices_include_tax ? total : total - tax),
+    // A member price: the price everyone pays, then the member price as money off it (as a court's).
+    const everyone = taxSplit(priced!.full, club.tax_rate_bp, club.prices_include_tax), shown = (x: { tax: number; total: number }) => (club.prices_include_tax ? x.total : x.total - x.tax);
+    const lines: (ChargeLine | null)[] = [chargeLine("item", "charge.lesson", { coach: c.name, minutes: i.minutes }, shown(everyone)),
+      priced!.plan ? chargeLine("member", "charge.member_price", { plan: priced!.plan }, shown({ tax, total }) - shown(everyone)) : null,
       await taxLine(ctx.db, { tax_cents: tax, tax_bp: club.tax_rate_bp, tax_included: club.prices_include_tax }), chargeLine("total", "charge.total", {}, total)];
     if (i.pay === "split") lines.push(chargeLine("your_part", "charge.your_part", { players: both("count.players", { count: players }) }, s.organiser),
       chargeLine("others", "charge.others_each", { count: players - 1 }, s.each));
@@ -345,10 +401,10 @@ export const lessonRequest = defineAction({
     const chargeOf = charge(lines, due, await howPaid(ctx, i.person_id, due, { cardOnly: i.pay === "split" }), whenText);
     // A parent books their junior's lesson: the lesson is the junior's, the parent pays and manages it.
     return { title: both("action.lesson.request"), summary, reads: [], locationId: court.location_id, ownerIds: await withManagers(ctx.db, [i.person_id]), undo: { kind: "compensating" },
-      moneyCents: due, charge: chargeOf, details: { court_id: courtId, rate, tax, tax_bp: club.tax_rate_bp, tax_included: club.prices_include_tax, total, players, policy_id: policy.id } };
+      moneyCents: due, charge: chargeOf, details: { court_id: courtId, rate, tax, tax_bp: club.tax_rate_bp, tax_included: club.prices_include_tax, total, players, policy_id: policy.id, member: priced!.plan } };
   },
   async apply(ctx, i, plan) {
-    const d = plan.details as { court_id: string; rate: number; tax: number; tax_bp: number; tax_included?: boolean; total: number; players: number; policy_id: string };
+    const d = plan.details as { court_id: string; rate: number; tax: number; tax_bp: number; tax_included?: boolean; total: number; players: number; policy_id: string; member?: string | null };
     const start = new Date(i.starts_at), end = new Date(start.getTime() + i.minutes * 60_000);
     // The coach first, then the court: two people booking the same coach at once can't both get the time.
     await ctx.trx.selectFrom("person").select("id").where("id", "=", i.coach_id).forUpdate().execute();
@@ -358,7 +414,7 @@ export const lessonRequest = defineAction({
     const court = await courtAndPlace(ctx.trx, d.court_id), code = await newCode(ctx.trx), s = shares(d.total, d.players);
     const id = uuidv7(), bp = uuidv7(), payment = uuidv7();
     // What it cost, as sold: the coach's rate (court included) and the club's tax.
-    const quote = { lines: [], lesson: { coach_id: i.coach_id, minutes: i.minutes, rate_cents: d.rate }, subtotal_cents: d.total - d.tax, tax_bp: d.tax_bp, tax_included: Boolean(d.tax_included), tax_cents: d.tax, total_cents: d.total, priced: true, member: null };
+    const quote = { lines: [], lesson: { coach_id: i.coach_id, minutes: i.minutes, rate_cents: d.rate }, subtotal_cents: d.total - d.tax, tax_bp: d.tax_bp, tax_included: Boolean(d.tax_included), tax_cents: d.tax, total_cents: d.total, priced: true, member: d.member ?? null };
     await ctx.insert("booking", { created_at: ctx.now, id, code, location_id: court.location_id, kind: "lesson", coach_id: i.coach_id, organiser_id: i.person_id, status: "held", source: "app", price_cents: d.total,
       tax_cents: d.tax, quote: JSON.stringify(quote), policy_id: d.policy_id, pay_mode: i.pay, players: d.players, invite_code: i.pay === "split" ? randomBytes(9).toString("base64url") : null });
     await ctx.insert("booking_player", { id: bp, booking_id: id, person_id: i.person_id, share_cents: i.pay === "whole" ? d.total : s.organiser });
@@ -373,8 +429,8 @@ export const lessonRequest = defineAction({
 });
 
 // ---- A lesson booked at the desk ----
-// The same lesson a member books (the coach's rate for its length, court included, the same for members and anyone
-// else, taxed like a court, never counted toward a member's booking limit, a court picked by itself), made by the
+// The same lesson a member books (the coach's rate for its length, court included, a member's lesson price for a member
+// organiser (lessonRate), taxed like a court, never counted toward a member's booking limit, a court picked by itself), made by the
 // desk with no card held: the whole lesson or each player their part, places paid now marked paid, and the rest owed at
 // the desk (as a court booked at the desk is; booking.settle_shares tells the organiser at the deadline).
 export const bookingCreateLesson = defineAction({
@@ -392,7 +448,8 @@ export const bookingCreateLesson = defineAction({
     if (new Set(ids).size !== ids.length) throw new KumiError("error.player_twice");
     if (ids.includes(i.coach_id)) throw new KumiError("error.own_lesson");
     if (places.some((p) => p.paid && !placeFilled(p))) throw new KumiError("error.paid_place_empty");
-    const c = await lessonCoach(ctx.db, i.coach_id), rate = c.rates[String(i.minutes)], players = places.length;
+    // The organiser's price: a member's lesson price while they have a membership (lessonRate), as in the app.
+    const c = await lessonCoach(ctx.db, i.coach_id), priced = await lessonRate(ctx.db, c, i.minutes, org.person_id, ctx.now), rate = priced?.cents, players = places.length;
     if (rate === undefined) throw new KumiError("error.lesson_length", { coach: c.name, lengths: Object.keys(c.rates).join(", ") });
     if (players > c.max_players) throw new KumiError("error.lesson_too_many", { coach: c.name, count: c.max_players });
     if (i.pay === "split" && players < 2) throw new KumiError("error.lesson_split_alone");
@@ -435,18 +492,19 @@ export const bookingCreateLesson = defineAction({
     const open = players - places.filter(placeFilled).length;
     if (open > 0 && i.pay === "split") lines.push(both("plan.booking.desk_open_split", { count: open }));
     if (i.player_note?.trim()) lines.push(both("plan.booking.desk_player_note", { note: i.player_note.trim() }));
+    if (priced!.plan) lines.push(both("plan.lesson.member_price", { plan: priced!.plan, full: usd(taxSplit(priced!.full, club.tax_rate_bp, club.prices_include_tax).total) }));
     return { title: both("action.booking.create_lesson"), summary: join(lines, " "), reads: [], locationId: court.location_id, ownerIds: org.person_id ? [org.person_id] : [], moneyCents: total,
-      undo: { kind: "reversible" }, details: { court_id: courtId, rate, tax, tax_bp: club.tax_rate_bp, tax_included: club.prices_include_tax, total, players, policy_id: policy.id } };
+      undo: { kind: "reversible" }, details: { court_id: courtId, rate, tax, tax_bp: club.tax_rate_bp, tax_included: club.prices_include_tax, total, players, policy_id: policy.id, member: priced!.plan } };
   },
   async apply(ctx, i, plan) {
-    const d = plan.details as { court_id: string; rate: number; tax: number; tax_bp: number; tax_included: boolean; total: number; players: number; policy_id: string };
+    const d = plan.details as { court_id: string; rate: number; tax: number; tax_bp: number; tax_included: boolean; total: number; players: number; policy_id: string; member?: string | null };
     const start = new Date(i.starts_at), end = new Date(start.getTime() + i.minutes * 60_000), org = i.places[0]!;
     // The coach first, then the court: two people booking the same coach at once can't both get the time.
     await ctx.trx.selectFrom("person").select("id").where("id", "=", i.coach_id).forUpdate().execute();
     if ((await coachBusy(ctx.trx, i.coach_id, start, end, ctx.now)).length) throw new KumiError("error.changed");
     await lockCourts(ctx, [d.court_id]);
     const court = await courtAndPlace(ctx.trx, d.court_id), code = await newCode(ctx.trx), id = uuidv7(), part = lessonParts(d.total, i.pay, d.players);
-    const quote = { lines: [], lesson: { coach_id: i.coach_id, minutes: i.minutes, rate_cents: d.rate }, subtotal_cents: d.total - d.tax, tax_bp: d.tax_bp, tax_included: d.tax_included, tax_cents: d.tax, total_cents: d.total, priced: true, member: null };
+    const quote = { lines: [], lesson: { coach_id: i.coach_id, minutes: i.minutes, rate_cents: d.rate }, subtotal_cents: d.total - d.tax, tax_bp: d.tax_bp, tax_included: d.tax_included, tax_cents: d.tax, total_cents: d.total, priced: true, member: d.member ?? null };
     await ctx.insert("booking", { created_at: ctx.now, id, code, location_id: court.location_id, kind: "lesson", coach_id: i.coach_id, organiser_id: org.person_id ?? null, status: "confirmed", source: "desk",
       price_cents: d.total, tax_cents: d.tax, quote: JSON.stringify(quote), policy_id: d.policy_id, pay_mode: i.pay, players: d.players, note: i.note?.trim() || null,
       player_note: i.player_note?.trim() || null, invite_code: org.person_id ? randomBytes(9).toString("base64url") : null });
