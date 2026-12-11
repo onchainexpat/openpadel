@@ -14,3 +14,4 @@
 .score-answers li { padding: 6px 0; }
 .score-bar { justify-content: flex-end; }
 .score-bar button { flex: 1 1 0; }
+.score-grid tbody th { white-space: nowrap; }

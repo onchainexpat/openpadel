@@ -170,7 +170,7 @@ export function MyLevel() {
         return <li><span class="level-why"><span class="meta">{when(e.at)}</span> {e.explanation}</span>
           {mv && <span class={`level-move ${mv.kind}`}>{mv.kind === "floor" ? t("ui.level_move_floor") : mv.text}</span>}</li>;
       })}</ul></section>}
-      {d.own && <section class="card">
+      {d.own && <section class="card level-settings">
         <h2>{t("ui.level_settings")}</h2>
         <label>{t("ui.level_shown_to_title")}<select value={d.shown_to} onChange={(e) => {
           // Nothing changes before the preview's Confirm: the box shows what's saved until then.
