@@ -7,7 +7,7 @@ server starts.
 
 openPadel was called Kumi until 7 November 2026; the releases from before then keep the name they had.
 
-## Unreleased
+## 0.13.0 (2026-12-11)
 
 ### When updating
 Nothing changes until a club sets it. To use the new parts: on Coaches, an owner or manager sets each coach's lesson
