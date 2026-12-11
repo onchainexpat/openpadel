@@ -7,6 +7,43 @@ server starts.
 
 openPadel was called Kumi until 7 November 2026; the releases from before then keep the name they had.
 
+## Unreleased
+
+### When updating
+Nothing changes until a club sets it. To use the new parts: on Coaches, an owner or manager sets each coach's lesson
+prices for members (Change prices) and their pay (an hourly rate for group sessions, and a share of lessons, theirs or
+the club's under Pay settings, with the pay run day). Until then lessons cost members what they cost everyone, and
+coach pay says "Rate not set". A coach no longer changes their own lesson prices, and nor does the front desk.
+
+### Added
+- **Coaches, as a page to run them from.** Each coach with today's state (off, covering a class, time off asked, how
+  many sessions, free), counts that filter the list, and Ask about coaches when the assistant is on. The coach picked
+  shows their week from what's actually on: sessions and lessons, a day off, a class waiting for a cover, a class
+  they'd cover once someone says yes, and open lesson slots from their hours. Open in Calendar opens their Schedule.
+- **Time-off asks with their cover.** A coach's ask shows the classes it affects and who's suggested to cover each,
+  with Approve and Decline (the same yes and no as Today), and Undo after.
+- **Member prices for private lessons.** Each length's price for members beside everyone's. The members' app lists a
+  member's price, and booking charges it, with a "Member price" line before the yes; the desk's lessons too.
+- **What a coach can change,** from the club's real permissions, with a link to edit them.
+- **Coach pay, a report and a file.** The month so far: group hours (a covered class counts for whoever covered it),
+  group pay, lessons and the coach's share of what players paid less refunds, the total, and what to check: a class
+  nobody was checked in to is held until the coach or a manager says it ran, and a pending cover shows as pending.
+  Export for payroll (CSV). It never pays anyone or moves money.
+- **The series editor.** A clinic or course's page in sections (Basics, When and where, Players and price, Booking
+  rules). A change to the time, court, coach or places applies to only one date, that date and every one after, or
+  every one still to come, with what will happen line by line before anything changes: the courts free on each date,
+  who's told, what stays the same. A clash says what's in the way and Apply waits until it's fixed. Each session says
+  how it stands (done and how many came, tonight, cover pending, sign-up opens, skipped, cancelled).
+- **Duplicate** a series: a draft with the same settings and the next run of dates, nobody signed up.
+- **A level band and a backup coach** for a series. The backup is the first one suggested when its coach is off.
+- **Booking rules:** sign-up opens a set time before each date; leaving in time gives club credit (never a card refund)
+  or the money back; and who can sign up: anyone, players in its level, or those and anyone the coach says yes to
+  through the desk. Each is checked when someone signs up, and leaving shows what the rule gives.
+
+### Changed
+- Changing a series' dates previews a clash instead of refusing it; applying it is still refused until it's fixed.
+- A desk lesson's preview no longer says members and everyone else pay the same.
+
 ## 0.12.0 (2026-12-11)
 
 ### When updating
