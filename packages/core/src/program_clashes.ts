@@ -13,7 +13,7 @@ import { coachBusy } from "./lessons.ts";
 /** One date as it would be: when, on which courts, and who runs it. */
 export interface DateSlot { start: Date; end: Date; courtIds: string[]; coachId: string | null }
 /** Something in the way (blocks) or only worth knowing (a warning), in both languages. */
-export interface Clash { blocks: boolean; kind: "court" | "court_closed" | "coach_busy" | "coach_off" | "program"; text: Text }
+export interface Clash { /** The date it is on (that date's start). */ at?: Date; blocks: boolean; kind: "court" | "court_closed" | "coach_busy" | "coach_off" | "program"; text: Text }
 
 const when = (d: Date, tz: string): Text => ({ en: dateTime(d, "en", tz), es: dateTime(d, "es", tz) });
 
@@ -35,15 +35,19 @@ export async function dateClashes(db: Db | Trx, o: { programId: string; location
         .leftJoin("booking", "booking.id", "court_time.booking_id").leftJoin("session", "session.id", "court_time.session_id").leftJoin("program", "program.id", "session.program_id")
         .leftJoin("mirror_booking", "mirror_booking.court_time_id", "court_time.id")
         .select(["court_time.kind", "court.name as court", "booking.code", "program.name as program", "mirror_booking.ref", "mirror_booking.booking_type", sql<boolean>`${range} @> court_time.during`.as("inside")])
+        // An open match says so, with how many have joined it (the series editor's clash line).
+        .select(sql<string | null>`CASE WHEN EXISTS (SELECT 1 FROM open_match om WHERE om.booking_id = booking.id) THEN (SELECT count(*) FROM booking_player bp
+          WHERE bp.booking_id = booking.id AND bp.removed_at IS NULL AND bp.replaces IS NULL) END`.as("open_players"))
         .where("court_time.court_id", "in", s.courtIds).where("court_time.active", "=", true).where(sql<boolean>`court_time.during && ${range}`)
         .where((eb) => eb.or([eb("court_time.session_id", "is", null), eb("court_time.session_id", "not in", skip)])).orderBy("court.name").execute();
       for (const r of rows) {
         // A Playtomic block the club made for this very event lies inside it: the event takes it over.
         if (r.kind === "mirror" && r.ref && r.inside && isClubBlock(r.booking_type)) continue;
         const p = { court: r.court, when: at };
-        const text = r.kind === "booking" ? both("clash.court_booking", { ...p, code: r.code ?? "" }) : r.kind === "session" ? both("clash.court_program", { ...p, program: r.program ?? "" })
+        const text = r.kind === "booking" && r.open_players !== null ? both("count.clash_open_match", { ...p, count: Number(r.open_players) })
+          : r.kind === "booking" ? both("clash.court_booking", { ...p, code: r.code ?? "" }) : r.kind === "session" ? both("clash.court_program", { ...p, program: r.program ?? "" })
           : r.kind === "hold" ? both("clash.court_hold", p) : r.kind === "mirror" ? both("clash.court_mirror", p) : both("clash.court_block", p);
-        out.push({ blocks: true, kind: "court", text });
+        out.push({ at: s.start, blocks: true, kind: "court", text });
       }
     }
     // A court closed then (its own hours, or the location's): only a warning, since a club may run an event out of
@@ -53,15 +57,15 @@ export async function dateClashes(db: Db | Trx, o: { programId: string; location
       const names = (await db.selectFrom("court").select(["id", "name"]).where("id", "in", s.courtIds).execute());
       for (const id of s.courtIds) {
         const h = hours.get(id);
-        if (!h || s.start < h.opens || s.end > h.closes) out.push({ blocks: false, kind: "court_closed", text: both("clash.court_closed", { court: names.find((n) => n.id === id)?.name ?? "", when: at }) });
+        if (!h || s.start < h.opens || s.end > h.closes) out.push({ at: s.start, blocks: false, kind: "court_closed", text: both("clash.court_closed", { court: names.find((n) => n.id === id)?.name ?? "", when: at }) });
       }
     }
     if (s.coachId) {
       const coach = await coachName(s.coachId);
       const busy = (await coachBusy(db, s.coachId, s.start, s.end, o.now)).filter((b) => b.kind === "lesson" || !o.skipSessions.includes(b.id));
-      if (busy.length) out.push({ blocks: true, kind: "coach_busy", text: both("clash.coach_busy", { coach, when: at }) });
+      if (busy.length) out.push({ at: s.start, blocks: true, kind: "coach_busy", text: both("clash.coach_busy", { coach, when: at }) });
       const off = await db.selectFrom("coach_time_off").select("id").where("coach_id", "=", s.coachId).where("active", "=", true).where(sql<boolean>`during && ${range}`).executeTakeFirst();
-      if (off) out.push({ blocks: true, kind: "coach_off", text: both("clash.coach_off", { coach, when: at }) });
+      if (off) out.push({ at: s.start, blocks: true, kind: "coach_off", text: both("clash.coach_off", { coach, when: at }) });
     }
     // Other programs here at the same time, for players at the same level (or with no level set): a warning.
     const others = await db.selectFrom("session").innerJoin("program", "program.id", "session.program_id")
@@ -71,7 +75,7 @@ export async function dateClashes(db: Db | Trx, o: { programId: string; location
     for (const p of others) {
       if (warned.has(p.id) || !levelsMeet(o.levelMin, o.levelMax, p.level_min, p.level_max)) continue;
       warned.add(p.id);
-      out.push({ blocks: false, kind: "program", text: both("clash.program", { program: p.name, when: when(new Date(p.starts_at), o.tz) }) });
+      out.push({ at: s.start, blocks: false, kind: "program", text: both("clash.program", { program: p.name, when: when(new Date(p.starts_at), o.tz) }) });
     }
   }
   return out;

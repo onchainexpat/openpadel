@@ -137,17 +137,18 @@ export async function datesNeedingCover(db: Db | Trx, from: Date, to: Date) {
   return out;
 }
 
-export type CoverReason = "same" | "level" | "kind" | "hours";
+export type CoverReason = "backup" | "same" | "level" | "kind" | "hours";
 /** Why a coach fits, in one line, from the best reason ("Mo is free and coaches this level."). */
 export const coverWhy = (name: string, reasons: CoverReason[]): Text => both(`ui.cover_why_${reasons[0] ?? "free"}` as Key, { name });
 
 /** The coaches who could take a program date: they hold the coach role and their profile is on, they aren't its coach,
- *  they're not off then, and nothing of theirs clashes (a session, a lesson). Of those, the ones who fit: they coach its
- *  level (their band covers the program's), have run this program, or have coached its kind lately. Best first: this
- *  program before, then the level, the kind, and hours at that place then; then by name. Empty when nobody fits. */
+ *  they're not off then, and nothing of theirs clashes (a session, a lesson). Of those, the ones who fit: the series'
+ *  backup coach, or they coach its level (their band covers the program's), have run this program, or have coached its
+ *  kind lately. Best first: the backup, this program before, then the level, the kind, and hours at that place then;
+ *  then by name. Empty when nobody fits. */
 export async function coverSuggestions(db: Db | Trx, sessionId: string, now: Date) {
   const s = await db.selectFrom("session").innerJoin("program", "program.id", "session.program_id")
-    .select(["session.id", "session.program_id", "session.starts_at", "session.ends_at", "session.coach_id", "program.kind", "program.level_min", "program.level_max", "program.location_id"])
+    .select(["session.id", "session.program_id", "session.starts_at", "session.ends_at", "session.coach_id", "program.kind", "program.level_min", "program.level_max", "program.location_id", "program.backup_coach_id"])
     .where("session.id", "=", sessionId).executeTakeFirst();
   if (!s) return [];
   const start = new Date(s.starts_at), end = new Date(s.ends_at), tz = await clubTz(db), day = localDate(start, tz);
@@ -162,7 +163,8 @@ export async function coverSuggestions(db: Db | Trx, sessionId: string, now: Dat
       .where(sql<boolean>`during && tstzrange(${start}, ${end})`).executeTakeFirst();
     if (off) continue;
     if ((await coachBusy(db, c.id, start, end, now, { sessionId })).length) continue;
-    const reasons: CoverReason[] = [];
+    // The series' backup coach (series_editor.ts) comes first whenever they're free.
+    const reasons: CoverReason[] = c.id === s.backup_coach_id ? ["backup"] : [];
     const ran = await db.selectFrom("session").select("id").where("program_id", "=", s.program_id).where("coach_id", "=", c.id).where("status", "!=", "cancelled").executeTakeFirst();
     if (ran) reasons.push("same");
     if (s.level_min !== null && s.level_max !== null && c.level_min !== null && c.level_max !== null
@@ -174,7 +176,7 @@ export async function coverSuggestions(db: Db | Trx, sessionId: string, now: Dat
     if (!reasons.length) continue;
     const hours = await db.selectFrom("coach_hours").select(["starts", "ends"]).where("coach_id", "=", c.id).where("location_id", "=", s.location_id).where("weekday", "=", weekdayOf(day)).where("active", "=", true).execute();
     if (hours.some((h) => onDate(day, h.starts.slice(0, 5), tz) <= start && end <= onDate(day, h.ends.slice(0, 5), tz))) reasons.push("hours");
-    const score = (reasons.includes("same") ? 8 : 0) + (reasons.includes("level") ? 4 : 0) + (reasons.includes("kind") ? 2 : 0) + (reasons.includes("hours") ? 1 : 0);
+    const score = (reasons.includes("backup") ? 16 : 0) + (reasons.includes("same") ? 8 : 0) + (reasons.includes("level") ? 4 : 0) + (reasons.includes("kind") ? 2 : 0) + (reasons.includes("hours") ? 1 : 0);
     out.push({ coach_id: c.id, name: c.name, reasons, score });
   }
   return out.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).map(({ score: _, ...x }) => ({ ...x, why: coverWhy(x.name, x.reasons) }));

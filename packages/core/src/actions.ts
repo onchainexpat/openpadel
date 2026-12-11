@@ -47,6 +47,11 @@ export interface Plan {
    *  label ("Moves", "Money") and what happens. The staff app shows them in place of the summary, which still says it all
    *  for the command line and assistants. */
   rows?: { label: Text; text: Text }[];
+  /** What the change will do, one effect a line, each marked: "ok" (fine as it is: a court free on every date), "info"
+   *  (worth knowing: who's told, what stays the same) or "warn" (in the way: a clash; the change can't be applied until
+   *  it's fixed, and its apply refuses). The staff app shows them as ✓ / i / ! lines; the summary still says it all for
+   *  the command line and assistants. */
+  effects?: { mark: "ok" | "info" | "warn"; text: Text; /** The date it's about (a clash's), ISO. */ at?: string }[];
 }
 export interface PlanCtx { db: Db | Trx; actor: Actor; now: Date }
 /** Whose a change is and where, before its preview (ActionDef.owners). `locationId` left out: the row it names isn't

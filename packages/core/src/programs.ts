@@ -18,6 +18,7 @@ import { giftCardPaid } from "./gift_cards.ts";
 import { passPaid } from "./passes.ts";
 import { quietUntil } from "./messages.ts";
 import { priceFor, programPerks, programPrice, priceWords, type ProgramPrice } from "./program_prices.ts";
+import { joinRules } from "./series_rules.ts";
 import { manages, requireWaiver, withManagers } from "./households.ts";
 import { paymentsWhat, paymentWhat } from "./kids.ts";
 import { isReadOnly, refuseWhenReadOnly } from "./read_only.ts";
@@ -98,7 +99,9 @@ export type RefundOutcome = "none" | "credit" | "partial" | "full";
 export interface Refund { outcome: RefundOutcome; cents: number; text: Text; changed: boolean }
 
 /** What the club's rule gives when someone goes, and why, in both languages. */
-export function ruleRefund(p: { price_cents: number; refund_window_hours: number; refund_inside_window: "none" | "credit" | "full" }, paid: number, reason: string, start: Date | null, now: Date): Refund {
+/** `refund_before_window` (the series editor's "cancel for credit"): leaving before the window gives club credit, never a
+ *  card refund; left out, the money back as before. */
+export function ruleRefund(p: { price_cents: number; refund_window_hours: number; refund_inside_window: "none" | "credit" | "full"; refund_before_window?: "full" | "credit" }, paid: number, reason: string, start: Date | null, now: Date): Refund {
   if (paid <= 0) return { outcome: "none", cents: 0, text: both("refund.nothing_paid"), changed: false };
   const hours = start ? Math.max(0, Math.floor((start.getTime() - now.getTime()) / 3600_000)) : Infinity;
   const inside = hours < p.refund_window_hours;
@@ -107,6 +110,7 @@ export function ruleRefund(p: { price_cents: number; refund_window_hours: number
     return { outcome: "none", cents: 0, text: both("refund.none", { why }), changed: false };
   }
   if (inside && p.refund_inside_window === "credit") return { outcome: "credit", cents: paid, text: both("refund.credit", { amount: usd(paid) }), changed: false };
+  if (!inside && p.refund_before_window === "credit") return { outcome: "credit", cents: paid, text: both("refund.credit_before", { amount: usd(paid), hours: p.refund_window_hours }), changed: false };
   return { outcome: "full", cents: paid, text: both("refund.full", { amount: usd(paid) }), changed: false };
 }
 
@@ -421,6 +425,8 @@ export const enrolmentJoin = defineAction({
     const date = await signUpDate(ctx.db, p, i.session_id, ctx.now), sid = date?.id ?? null;
     const person = await personName(ctx.db, i.person_id);
     if (await placeOf(ctx.db, i.program_id, i.person_id, sid)) throw new KumiError("error.already_signed_up", { person });
+    // The series' booking rules (series_editor.ts): sign-up open yet, and who can sign up.
+    const rules = await joinRules(ctx, p, i.person_id, [date ? new Date(date.starts_at) : await firstStart(ctx.db, p.id)]);
     await requireWaiver(ctx, i.person_id);
     // A junior's parents sign them up: their rows are the parents' too.
     const owners = await withManagers(ctx.db, [i.person_id]);
@@ -430,12 +436,12 @@ export const enrolmentJoin = defineAction({
     const onDate = date ? both("plan.enrolment.on_date", { when: when(new Date(date.starts_at), await clubTz(ctx.db)) }) : { en: "", es: "" };
     if (full) {
       const pos = await nextPosition(ctx.db, i.program_id, sid);
-      return { title: both("action.enrolment.join"), summary: join2(both("plan.enrolment.waitlist", { person, name: textOf(p.name, p.translations, "name"), position: pos }), onDate), reads: [read], locationId: p.location_id, ownerIds: owners, undo: { kind: "compensating" }, details: { status: "waitlisted", position: pos, price } };
+      return { title: both("action.enrolment.join"), summary: join2(join2(both("plan.enrolment.waitlist", { person, name: textOf(p.name, p.translations, "name"), position: pos }), onDate), rules), reads: [read], locationId: p.location_id, ownerIds: owners, undo: { kind: "compensating" }, details: { status: "waitlisted", position: pos, price } };
     }
     // Line by line from the same price apply records and charges (charge.ts).
     const chargeOf = charge([...programLines(textOf(p.name, p.translations, "name"), price), chargeLine("total", "charge.total", {}, price.cents)], price.cents,
       await howPaid(ctx, i.person_id, price.cents, { creditPart: true }), both("charge.when_now"));
-    return { title: both("action.enrolment.join"), summary: join2(both("plan.enrolment.join", { person, name: textOf(p.name, p.translations, "name"), price: priceWords(price) }), onDate), reads: [read], locationId: p.location_id, ownerIds: owners, undo: { kind: "compensating" }, moneyCents: price.cents, charge: chargeOf, details: { status: "booked", price } };
+    return { title: both("action.enrolment.join"), summary: join2(join2(both("plan.enrolment.join", { person, name: textOf(p.name, p.translations, "name"), price: priceWords(price) }), onDate), rules), reads: [read], locationId: p.location_id, ownerIds: owners, undo: { kind: "compensating" }, moneyCents: price.cents, charge: chargeOf, details: { status: "booked", price } };
   },
   async apply(ctx, i, plan) {
     const p = await ctx.trx.selectFrom("program").selectAll().where("id", "=", i.program_id).forUpdate().executeTakeFirstOrThrow();   // one join at a time per program
@@ -486,6 +492,7 @@ export const enrolmentJoinDates = defineAction({
       dates.push(d);
     }
     dates.sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
+    const rules = await joinRules(ctx, p, i.person_id, dates.map((d) => new Date(d.starts_at)));
     await requireWaiver(ctx, i.person_id);
     const each = await datesPriced(ctx.db, p, i.person_id, dates.map((d) => d.id), ctx.now);
     const total = each.reduce((n, x) => n + (x.status === "booked" ? x.price.cents : 0), 0);
@@ -494,6 +501,7 @@ export const enrolmentJoinDates = defineAction({
       ? both("plan.enrolment.date_line", { when: when(new Date(dates[k]!.starts_at), tz), price: priceWords(x.price) })
       : both("plan.enrolment.date_line_waitlist", { when: when(new Date(dates[k]!.starts_at), tz), position: x.position! }));
     if (total > 0) summary = join2(summary, both("plan.enrolment.dates_total", { amount: usd(total) }));
+    summary = join2(summary, rules);
     // Each date at its own price (a member price or an included session as money off it); a full date waits, unpaid.
     const lines: ChargeLine[] = [];
     for (const [k, x] of each.entries()) {

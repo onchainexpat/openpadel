@@ -6,7 +6,7 @@
 // before each date) and the people a change reaches are that date's.
 import * as z from "zod/mini";
 import { sql } from "kysely";
-import { both, dateTime, money, type Key, type Text } from "@kumi/i18n";
+import { both, dateTime, formatLocale, money, type Key, type Text } from "@kumi/i18n";
 import { defineAction, readRow, runAsSystem, type PlanCtx, type Read } from "./actions.ts";
 import type { Db, Trx } from "./db.ts";
 import { KumiError } from "./errors.ts";
@@ -17,7 +17,7 @@ import { callOff } from "./desk_pay.ts";
 import { localDate, onDate } from "./clock.ts";
 import { coachBusy, isCoach } from "./lessons.ts";
 import { withManagers } from "./households.ts";
-import { clashList, dateClashes } from "./program_clashes.ts";
+import { clashList, dateClashes, type Clash } from "./program_clashes.ts";
 import { askAgain, clubTz, firstStart, freePlace, join2, leaving, paidFor, perDate, placesOf, programLocation, signUpDate, startRefund, started, takenCount, tellWatchers, type ApplyContext, type Refund } from "./programs.ts";
 
 const usd = (cents: number): Text => ({ en: money(cents, "en"), es: money(cents, "es") });
@@ -69,6 +69,60 @@ function rosterLine(r: Awaited<ReturnType<typeof rosterOf>>): Text {
 }
 
 // ---- Editing dates ----
+type Effect = { mark: "ok" | "info" | "warn"; text: Text; at?: string };
+/** A club date with no time ("Mon, Nov 3"), and a time with no date ("6:00 PM"). */
+const dayOnly = (d: Date, tz: string): Text => ({ en: d.toLocaleDateString(formatLocale("en"), { timeZone: tz, weekday: "short", day: "numeric", month: "short" }), es: d.toLocaleDateString(formatLocale("es"), { timeZone: tz, weekday: "short", day: "numeric", month: "short" }) });
+const clockOnly = (d: Date, tz: string): Text => ({ en: d.toLocaleTimeString(formatLocale("en"), { timeZone: tz, hour: "numeric", minute: "2-digit" }), es: d.toLocaleTimeString(formatLocale("es"), { timeZone: tz, hour: "numeric", minute: "2-digit" }) });
+const listOf = (xs: string[]): Text => ({ en: xs.join(", "), es: xs.join(", ") });
+/** The courts most of these dates are on ("Court 2"), for "moves from Court 2 to Court 4". */
+function usualCourts(rows: { courts: string[] }[]): string[] {
+  const seen = new Map<string, number>();
+  for (const r of rows) { const k = r.courts.join(", "); seen.set(k, (seen.get(k) ?? 0) + 1); }
+  const best = [...seen.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  return best ? best.split(", ") : [];
+}
+
+/** What a change to a series' dates will do, one line each (Plan.effects): what moves and between which dates, that the
+ *  courts and coach are free then (or the clash in the way, a "warn" line with its date), who's told, and what stays the
+ *  same. The series editor shows them under "What will happen". */
+function editEffects(o: { i: { scope: Scope; starts_at?: string; start_time?: string; minutes?: number; court_ids?: string[]; coach_id?: string | null }; tz: string;
+  before: { id: string; starts_at: Date; ends_at: Date; court_ids: string[]; courts: string[]; coach_id: string | null }[];
+  changed: { id: string; start: Date; end: Date; court_ids: string[]; coach_id: string | null }[]; blocks: Clash[]; warnings: Clash[];
+  courtNames: Map<string, string>; coaches: Map<string, string>; booked: number; places: { from: number; to: number } | { dates: number; to: number } | null }): Effect[] {
+  const { i, tz, changed } = o, out: Effect[] = [];
+  for (const b of o.blocks) out.push({ mark: "warn", text: both("plan.effect.clash", { text: b.text }), ...(b.at ? { at: b.at.toISOString() } : {}) });
+  if (changed.length) {
+    const was = o.before.filter((b) => changed.some((c) => c.id === b.id)), first = changed[0]!.start, last = changed.at(-1)!.start;
+    const range = changed.length === 1 ? dayOnly(first, tz) : both("plan.effect.range", { first: dayOnly(first, tz), last: dayOnly(last, tz) });
+    const n = { count: changed.length, range };
+    if (i.court_ids) {
+      const from = usualCourts(was), to = changed[0]!.court_ids.map((c) => o.courtNames.get(c) ?? "");
+      if (from.join() !== to.join()) out.push({ mark: "ok", text: both("count.effect_court", { ...n, from: listOf(from), to: listOf(to) }) });
+    }
+    if (i.starts_at) out.push({ mark: "ok", text: both("plan.effect.new_date", { was: when(new Date(was[0]!.starts_at), tz), now: when(first, tz) }) });
+    else if (i.start_time) out.push({ mark: "ok", text: both("count.effect_time", { ...n, from: clockOnly(new Date(was[0]!.starts_at), tz), to: clockOnly(first, tz) }) });
+    if (i.minutes) out.push({ mark: "ok", text: both("count.effect_length", { ...n, minutes: i.minutes }) });
+    if (i.coach_id !== undefined) {
+      const before = [...new Set(was.map((b) => b.coach_id))], prev = before.length === 1 && before[0] ? o.coaches.get(before[0]) ?? "" : null;
+      out.push({ mark: "ok", text: i.coach_id === null ? both("count.effect_no_coach", n)
+        : prev ? both("count.effect_coach", { ...n, coach: o.coaches.get(i.coach_id) ?? "", was: prev }) : both("count.effect_coach_new", { ...n, coach: o.coaches.get(i.coach_id) ?? "" }) });
+    }
+    // Free then: the courts (when they or the time move) and the coach, on every date not in the way.
+    const blocked = new Set(o.blocks.map((b) => b.at?.getTime())), clear = changed.filter((c) => !blocked.has(c.start.getTime()));
+    const courts = listOf(changed[0]!.court_ids.map((c) => o.courtNames.get(c) ?? ""));
+    if (clear.length && (i.court_ids || i.starts_at || i.start_time || i.minutes))
+      out.push({ mark: "ok", text: both(o.blocks.length ? "count.effect_free_others" : "count.effect_free", { count: clear.length, courts, time: clockOnly(clear[0]!.start, tz) }) });
+    if (clear.length && i.coach_id && !o.blocks.some((b) => b.kind === "coach_busy" || b.kind === "coach_off"))
+      out.push({ mark: "ok", text: both("count.effect_coach_free", { count: clear.length, coach: o.coaches.get(i.coach_id) ?? "" }) });
+  }
+  if (o.places) out.push({ mark: "ok", text: "dates" in o.places ? both("count.effect_places_dates", { count: o.places.dates, to: o.places.to }) : both("plan.effect.places", o.places) });
+  if (changed.length) out.push({ mark: "info", text: o.booked ? both("count.effect_told", { count: o.booked }) : both("plan.effect.told_none") });
+  for (const w of o.warnings) out.push({ mark: "info", text: w.text });
+  out.push({ mark: "info", text: both(i.scope === "this" ? "plan.effect.others_same" : o.places ? "plan.effect.rest_same" : "plan.effect.rest_same_places") });
+  if (o.blocks.length) out.push({ mark: "info", text: both("plan.effect.fix_hint") });
+  return out;
+}
+
 const hhmm = z.string().check(z.regex(/^([01]\d|2[0-3]):[0-5]\d$/));
 export const seriesEdit = defineAction({
   name: "series.edit", version: 1,
@@ -109,7 +163,6 @@ export const seriesEdit = defineAction({
     const clashes = changed.length ? await dateClashes(ctx.db, { programId: p.id, locationId: p.location_id, levelMin: p.level_min, levelMax: p.level_max, now: ctx.now, tz,
       slots: changed.map((a) => ({ start: a.start, end: a.end, courtIds: a.court_ids, coachId: a.coach_id })), skipSessions: before.map((b) => b.id) }) : [];
     const blocks = clashes.filter((c) => c.blocks), warnings = clashes.filter((c) => !c.blocks);
-    if (blocks.length) throw new KumiError("error.dates_clash", { list: clashList(blocks) });
     const byDate = perDate(p), roster = await rosterOf(ctx.db, p.id, byDate ? changed.map((c) => c.id) : null);
     if (i.capacity !== undefined && !byDate) {
       const holding = await takenCount(ctx.db, p.id, ctx.now);
@@ -118,7 +171,7 @@ export const seriesEdit = defineAction({
     // Per date: each date chosen gets that many places, and none can go below the places it has taken.
     const placesChange = i.capacity !== undefined && byDate ? await Promise.all(before.map(async (b) => ({ id: b.id, start: new Date(b.starts_at), was: await placesOf(ctx.db, p.id, b.id), taken: await takenCount(ctx.db, p.id, ctx.now, b.id) }))) : [];
     for (const d of placesChange) if (i.capacity! < d.taken) throw new KumiError("error.capacity_below_date", { when: when(d.start, tz), count: d.taken });
-    const coaches = await names(ctx.db, [...new Set(after.map((a) => a.coach_id).filter((x): x is string => Boolean(x)))]);
+    const coaches = await names(ctx.db, [...new Set([...after.map((a) => a.coach_id), ...before.map((b) => b.coach_id)].filter((x): x is string => Boolean(x)))]);
     const describe = (start: Date, end: Date, courtIds: string[], coachId: string | null): Text => both(coachId ? "plan.series.as_coach" : "plan.series.as", {
       when: when(start, tz), minutes: Math.round((end.getTime() - start.getTime()) / 60_000), courts: courtIds.map((c) => courtNames.get(c) ?? "").join(", "), coach: coachId ? coaches.get(coachId) ?? "" : "" });
     // A line per date changed: what it was, and what it will be (and the reverse, should it be undone).
@@ -132,14 +185,21 @@ export const seriesEdit = defineAction({
     else if (!byDate && i.capacity !== undefined && i.capacity !== p.capacity) summary = join2(summary, both("plan.series.capacity", { from: p.capacity, to: i.capacity }));
     if (changed.length) summary = join2(summary, rosterLine(roster));
     if (warnings.length) summary = join2(summary, both("plan.dates_warnings", { list: clashList(warnings) }));
+    // In the way: shown, not refused here, so the staff app can show each clash beside what would go well; apply refuses.
+    if (blocks.length) summary = join2(summary, both("plan.series.blocked", { list: clashList(blocks) }));
     if (!changed.length && (byDate ? !placesMoved.length : i.capacity === undefined || i.capacity === p.capacity)) throw new KumiError("error.nothing_changed");
+    const effects = editEffects({ i, tz, before, changed, blocks, warnings, courtNames, coaches, booked: [...new Set(roster.booked.map((b) => b.person_id))].length,
+      places: byDate ? (placesMoved.length ? { dates: placesMoved.length, to: i.capacity! } : null) : i.capacity !== undefined && i.capacity !== p.capacity ? { from: p.capacity, to: i.capacity } : null });
     const reads: Read[] = [read, pRead, ...before.filter((b) => b.id !== s.id).map((b) => ({ entity: "session" as const, id: b.id, version: b.version }))];
-    return { title: both("action.series.edit"), summary, reads, locationId: p.location_id, undo: { kind: "compensating" },
+    return { title: both("action.series.edit"), summary, effects, reads, locationId: p.location_id, undo: { kind: "compensating" },
       details: { program_id: p.id, name: textOf(p.name, p.translations, "name"), places_dates: placesChange.map((d) => d.id), changed: changed.map((a) => ({ id: a.id, start: a.start.toISOString(), end: a.end.toISOString(), court_ids: a.court_ids, coach_id: a.coach_id })),
-        lines: joinAll(lines), back: joinAll(back), people: [...new Set(roster.booked.map((b) => b.person_id))], first_before: before[0] ? new Date(before[0].starts_at).toISOString() : null } };
+        lines: joinAll(lines), back: joinAll(back), people: [...new Set(roster.booked.map((b) => b.person_id))], first_before: before[0] ? new Date(before[0].starts_at).toISOString() : null,
+        ...(blocks.length ? { blocked: clashList(blocks) } : {}) } };
   },
   async apply(ctx, i, plan) {
-    const d = plan.details as { program_id: string; name: string | Text; changed: { id: string; start: string; end: string; court_ids: string[]; coach_id: string | null }[]; lines: Text; back: Text; people: string[] };
+    const d = plan.details as { program_id: string; name: string | Text; changed: { id: string; start: string; end: string; court_ids: string[]; coach_id: string | null }[]; lines: Text; back: Text; people: string[]; blocked?: Text };
+    // Something was in the way when it was previewed: it's fixed first, and previewed again.
+    if (d.blocked) throw new KumiError("error.dates_clash", { list: d.blocked });
     // The coach first, then the courts in id order (spikes/booking_race.md), as when a date is added.
     const coaches = [...new Set(d.changed.map((c) => c.coach_id).filter((x): x is string => Boolean(x)))].sort();
     for (const c of coaches) await ctx.trx.selectFrom("person").select("id").where("id", "=", c).forUpdate().execute();

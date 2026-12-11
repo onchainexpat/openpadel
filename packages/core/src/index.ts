@@ -67,6 +67,8 @@ export * from "./lessons.ts";
 export * from "./ical.ts";
 export * from "./coach_tools.ts";
 export * from "./coach_day.ts";
+export * from "./series_rules.ts";
+export * from "./series_editor.ts";
 export * from "./questions.ts";
 export * from "./chat.ts";
 export * from "./plain_text.ts";

@@ -39,7 +39,7 @@ before(async () => {
   [c1, c2, c3] = await Promise.all(["Court 1", "Court 2", "Court 3"].map(async (name) => ((await run(db, "court.create", { location_id: loc, name }, owner, opts)).result as any).court_id as string)) as [string, string, string];
   for (const name of ["Ann", "Ben", "Cal", "Dee", "Eve", "Kim"]) people[name] = ((await run(db, "person.create", { display_name: name, email: `${name.toLowerCase()}@example.test` }, owner, opts)).result as any).person_id;
   await run(db, "role.assign", { person_id: people.Kim, role: "coach" }, owner, opts);
-  await run(db, "coach.set_profile", { person_id: people.Kim, bio: "Kim coaches.", level_min: 1, level_max: 5, languages: ["en"], rates: [{ minutes: 60, cents: 9000 }], lessons: true, max_players: 4 }, as("Kim"), opts);
+  await run(db, "coach.set_profile", { person_id: people.Kim, bio: "Kim coaches.", level_min: 1, level_max: 5, languages: ["en"], rates: [{ minutes: 60, cents: 9000 }], lessons: true, max_players: 4 }, owner, opts);
   // A course paid once: three Wednesdays, Kim runs it, two places.
   course = await program("Winter course", { kind: "course", capacity: 2, price: 9000, level: [3, 4] });
   await addDate(course, "2026-12-02T18:00", 90, [c1], { coach_id: people.Kim, weeks: 3 });
@@ -94,7 +94,10 @@ test("this date and the ones after it: a new time, the earlier date as it was, t
 test("what's in the way blocks a change, with why; dates that have started can't change", async () => {
   const [first] = await dates(course);
   await run(db, "court.block", { court_ids: [c3], starts_at: at("2026-12-02T17:00").toISOString(), ends_at: at("2026-12-02T20:00").toISOString(), reason: "maintenance" }, owner, opts);
-  await rejects(plan(db, "series.edit", { session_id: first!.id, scope: "this", court_ids: [c3] }, owner, opts), "error.dates_clash", /Court 3 is blocked at Wed, Dec 2, 6:00 PM\./);
+  // In the way: the preview says so (a "!" line, the series editor's "Fix the clash first"), and applying it is refused.
+  const blocked = await plan(db, "series.edit", { session_id: first!.id, scope: "this", court_ids: [c3] }, owner, opts);
+  assert.deepEqual(blocked.plan.effects!.filter((e) => e.mark === "warn").map((e) => e.text.en), ["Clash: Court 3 is blocked at Wed, Dec 2, 6:00 PM."]);
+  await rejects(run(db, "series.edit", { session_id: first!.id, scope: "this", court_ids: [c3] }, owner, opts), "error.dates_clash", /Court 3 is blocked at Wed, Dec 2, 6:00 PM\./);
   await rejects(plan(db, "series.edit", { session_id: first!.id, scope: "all", starts_at: at("2026-12-03T18:00").toISOString() }, owner, opts), "error.new_date_one_only");
   await rejects(plan(db, "series.edit", { session_id: first!.id, scope: "this", minutes: 90 }, owner, opts), "error.nothing_changed");
   await rejects(plan(db, "series.edit", { session_id: first!.id, scope: "this", start_time: "19:00" }, owner, { now: at("2026-12-02T18:30") }), "error.date_started");

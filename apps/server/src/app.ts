@@ -579,7 +579,7 @@ export function makeApp(deps: AppDeps) {
     // A change that charges money says it line by line too (charge.ts): the members' app shows it before the yes.
     const w = previewWords(p.plan, c.get("lang"), actor(c).personId);
     return c.json({ run_id: p.runId, status: p.status, title: w.title, summary: w.summary, undo: p.plan.undo.kind, expires_at: p.expiresAt, yeses_needed: p.yesesNeeded, ...(w.charge ? { charge: w.charge } : {}), ...(p.plan.image ? { image: p.plan.image } : {}),
-      ...(w.rows ? { rows: w.rows } : {}) });
+      ...(w.rows ? { rows: w.rows } : {}), ...(w.effects ? { effects: w.effects } : {}) });
   });
   app.post("/runs/:id/apply", async (c) => {
     const a = actor(c), id = c.req.param("id");
