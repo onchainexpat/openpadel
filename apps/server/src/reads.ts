@@ -143,7 +143,8 @@ export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Contex
     // How to reach a coach (Message): their email, for front desk and up.
     const emails = all ? new Map((await db.selectFrom("person").select(["id", "email"]).where("id", "in", page.coaches.length ? page.coaches.map((x) => x.id) : ["00000000-0000-0000-0000-000000000000"]).execute()).map((p) => [p.id, p.email])) : new Map();
     // Coach pay (/staff/coach-pay): owners, managers and the accountant read everyone's, a coach their own.
-    return c.json({ ...page, can_edit_all: all, lengths: policy.lengths, locations, pay: roles.some((r) => ["owner", "manager", "accountant", "coach"].includes(r)),
+    const share = (await db.selectFrom("club").select("coach_lesson_share_pct").executeTakeFirstOrThrow()).coach_lesson_share_pct;
+    return c.json({ ...page, can_edit_all: all, lengths: policy.lengths, locations, club_share_pct: share, pay: roles.some((r) => ["owner", "manager", "accountant", "coach"].includes(r)),
       coach_can: { can: can.can.map((x) => ({ ...x, title: word(x.action) })), cannot: can.cannot.map((a) => ({ action: a, title: word(a) })) },
       coaches: page.coaches.map((x) => ({ ...x, email: emails.get(x.id) ?? null,
         requests: x.requests.map((r) => ({ ...r, dates: r.dates.map((d) => ({ ...d, cover: d.cover ? { ...d.cover, why: d.cover.why[l] } : null })) })) })) });
@@ -221,7 +222,9 @@ export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Contex
     if (!all && !roles.includes("coach")) throw new KumiError("error.staff_only", {}, 403);
     const month = c.req.query("month") ?? localDate(now, await clubTz()).slice(0, 7);
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new KumiError("error.invalid_input", { details: "month (YYYY-MM)" }, 400);
-    return { ...(await coachPay(db, month, now, all ? undefined : [m.id])), all };
+    // The accounting plugin (plugins/accounting-export) on: the page doesn't point to Connectors for it.
+    const accounting = Boolean(await db.selectFrom("plugin").select("id").where("name", "=", "accounting-export").where("status", "=", "on").executeTakeFirst());
+    return { ...(await coachPay(db, month, now, all ? undefined : [m.id])), all, accounting };
   }
   app.get("/staff/coach-pay", async (c) => c.json(await pay(c)));
   app.get("/staff/coach-pay.csv", async (c) => {

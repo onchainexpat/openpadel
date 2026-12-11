@@ -122,7 +122,11 @@ export async function seedDemo(db: Db, o: { now?: Date } = {}): Promise<{ people
   for (const [n, c] of coaches.entries()) {
     await ok("coach.set_profile", { person_id: c, bio: bios[n], level_min: n === 2 ? 3.5 : 1, level_max: 7, languages: n === 1 ? ["en", "es"] : ["en"], rates: [{ minutes: 60, cents: 8000 + n * 1000 }, { minutes: 90, cents: 11500 + n * 1500 }], lessons: true, max_players: 4, translations: { es: { bio: biosEs[n] } } }, owner);
     await ok("coach.set_hours", { person_id: c, location_id: loc, stretches: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, starts: n === 0 ? "08:00" : "14:00", ends: n === 0 ? "14:00" : "21:00" })) }, owner);
+    // What a club sets on the Coaches page (0.13): a member price for each lesson length, and pay for the report.
+    await ok("coach.set_rates", { person_id: c, rates: [{ minutes: 60, cents: 8000 + n * 1000 }, { minutes: 90, cents: 11500 + n * 1500 }], member_rates: [{ minutes: 60, cents: 7000 + n * 1000 }, { minutes: 90, cents: 10000 + n * 1500 }] }, owner);
+    await ok("coach.set_pay", { person_id: c, group_rate_cents: n === 0 ? 5500 : 4500, lesson_share_pct: null }, owner);
   }
+  await ok("coach.set_pay_rules", { lesson_share_pct: 70, pay_day: 1 }, owner);
 
   // ---- Programs: two clinics (one full, with a waitlist), a lesson series, a league mid-season, a social ----
   const program = async (input: Record<string, unknown>) => {

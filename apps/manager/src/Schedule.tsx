@@ -2,6 +2,7 @@
 // with its list of players (and who came). A lesson can be called off from here; its players get all their
 // money back. Their calendar link sits on top: a phone's calendar subscribes to it.
 import { useEffect, useState } from "preact/hooks";
+import { useLocation } from "preact-iso";
 import { Skeleton, api, EmptyState, lang, me, t, usePreview, serverNow } from "@kumi/ui";
 import { formatLocale } from "@kumi/i18n/format";
 
@@ -32,20 +33,22 @@ function CalendarLink() {
   );
 }
 
+/** The signed-in coach's own; front desk and up open any coach's from Coaches (?coach=, Open in Calendar). */
 export function Schedule() {
-  const [d, setD] = useState<{ time_zone: string; items: Item[] } | null>(null);
-  const load = () => api<{ time_zone: string; items: Item[] }>("/staff/my-schedule").then(setD);
+  const { query } = useLocation(), whose = typeof query.coach === "string" ? query.coach : "";
+  const [d, setD] = useState<{ time_zone: string; items: Item[]; coach?: { id: string; name: string } | null } | null>(null);
+  const load = () => api<{ time_zone: string; items: Item[]; coach?: { id: string; name: string } | null }>(`/staff/my-schedule${whose ? `?coach=${encodeURIComponent(whose)}` : ""}`).then(setD);
   const { preview, sheet } = usePreview(load);
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [whose]);
   if (!d) return <Skeleton />;
   const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(formatLocale(lang.value), { timeZone: d.time_zone, ...o }).format(new Date(iso));
   const days = [...new Set(d.items.map((x) => fmt(x.start, { weekday: "long", day: "numeric", month: "long" })))];
   return (
     <main>
-      <h1>{t("ui.schedule_title")}</h1>
-      <p><a href="/students">{t("ui.my_students")}</a></p>
+      <h1>{d.coach ? t("ui.schedule_of", { name: d.coach.name }) : t("ui.schedule_title")}</h1>
+      <p><a href={d.coach ? `/students?coach=${d.coach.id}` : "/students"}>{t("ui.my_students")}</a></p>
       {sheet}
-      <CalendarLink />
+      {!d.coach && <CalendarLink />}
       {!d.items.length && <EmptyState art="court" size="s">{t("ui.schedule_empty")}</EmptyState>}
       {days.map((day) => <section class="card">
         <h2>{day}</h2>
