@@ -30,6 +30,8 @@ Nothing to do. Every member's level stays seen by the club's members, as before,
   fair teams). Where it's hidden, it reads "Level hidden": open matches and their pages, the teams card (with no
   chances shown), a host's join requests and the message about one, a friend offered a place, the score screen, and a
   member's assistant reading the club through its connector.
+  Opening a match with a hidden level, its band starts blank for the host to choose, since one drawn around their
+  level would show it.
 
 ### Changed
 - My level's review button says "Ask a coach to review my level (free)".

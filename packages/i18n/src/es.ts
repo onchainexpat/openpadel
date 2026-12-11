@@ -1924,6 +1924,7 @@ export const es: { [K in keyof typeof en]: Message } = {
   "ui.see_your_match": "Ver tu partido",
   "ui.open_to_others": "Abrirla a otros jugadores (un partido abierto)",
   "ui.match_band": "Niveles que pueden unirse al momento (el tuyo: {level})",
+  "ui.match_band_hidden": "Tu nivel está oculto, así que elige tú el rango: uno alrededor de tu nivel lo mostraría a todos los que vean el partido.",
   "ui.outside_can_ask": "Quienes están fuera de estos niveles pueden pedírmelo",
   "ui.match_counts": "Puntuable: el resultado cuenta para los niveles",
   "ui.list_on_play": "Mostrarlo en la página Jugar (desmarcado: solo quien tenga el enlace)",

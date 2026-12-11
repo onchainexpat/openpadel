@@ -1921,6 +1921,7 @@ export const en = {
   "ui.see_your_match": "See your match",
   "ui.open_to_others": "Open it to other players (an open match)",
   "ui.match_band": "Levels who can join at once (yours: {level})",
+  "ui.match_band_hidden": "Your level is hidden, so choose the band yourself: one drawn around your level would show it to everyone who sees the match.",
   "ui.outside_can_ask": "Players outside these levels can ask me",
   "ui.match_counts": "Rated: the result counts for levels",
   "ui.list_on_play": "Show it on the Play page (off: only people with the link)",

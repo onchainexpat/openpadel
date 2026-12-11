@@ -33,6 +33,7 @@ export function Book() {
   const [provider, setProvider] = useState("test"), [paying, setPaying] = useState<{ id: string; cents: number; later?: WeeklyLater | null } | null>(null), [done, setDone] = useState(false);
   // An open match: the level band (around my own level to start with), and who else may join.
   const [open, setOpen] = useState(startMatch), [myLevel, setMyLevel] = useState<number | null>(null), [matchId, setMatchId] = useState<string | null>(null);
+  const [levelHidden, setLevelHidden] = useState(false);
   const [om, setOm] = useState({ min: "3.00", max: "4.00", ask: true, rated: true, listed: true, gender: "" as "" | "mixed" | "women" | "men" });
   // Courts added to pay together (the same day, whole courts).
   const [cart, setCart] = useState<{ court: string; name: string; start: string; minutes: number; cents: number }[]>([]);
@@ -47,11 +48,15 @@ export function Book() {
   useEffect(() => {
     api<Options>("/booking-options").then((x) => { setO(x); const want = asked.get("location"); setLoc(x.locations.some((l) => l.id === want) ? want! : x.locations[0]?.id ?? ""); setMinutes(x.lengths.includes(90) ? 90 : x.lengths[0]!); });
     api<{ provider: string }>("/payments/config").then((c) => setProvider(c.provider)).catch(() => {});
-    api<{ rating: { level: string } | null }>("/my/level").then((r) => {
+    api<{ rating: { level: string } | null; shown_to?: string }>("/my/level").then((r) => {
       if (!r.rating) return;
-      // Half a level either side, out to the nearest quarter: 2.39 gives 1.75 to 3.00.
       const l = Number(r.rating.level), clamp = (x: number) => Math.min(7, Math.max(0.5, x)).toFixed(2);
-      setMyLevel(l); setOm((o) => ({ ...o, min: clamp(Math.floor((l - 0.5) * 4) / 4), max: clamp(Math.ceil((l + 0.5) * 4) / 4) }));
+      setMyLevel(l);
+      // A level kept from other members: a band drawn around it would give it away to everyone who sees the match,
+      // so the band starts blank and the host chooses it.
+      if (r.shown_to && r.shown_to !== "club") { setLevelHidden(true); setOm((o) => ({ ...o, min: "", max: "" })); return; }
+      // Half a level either side, out to the nearest quarter: 2.39 gives 1.75 to 3.00.
+      setOm((o) => ({ ...o, min: clamp(Math.floor((l - 0.5) * 4) / 4), max: clamp(Math.ceil((l + 0.5) * 4) / 4) }));
     }).catch(() => {});
   }, []);
   // The next days, in the club's time.
@@ -97,6 +102,8 @@ export function Book() {
     if (left > o!.split_deadline_hours * 3600_000 || left > o!.same_day_cutoff_hours * 3600_000) { setPay("split"); setPlayers(4); setOpen(true); }
   };
   const opened = open && pay === "split" && players === 4;
+  // The band's two ends, both set and in order (a hidden level's band starts blank).
+  const bandSet = om.min !== "" && om.max !== "" && Number(om.min) <= Number(om.max);
   const add = () => { setCart([...cart, { court, name: pick!.courts.find((c) => c.id === court)!.name, start: pick!.start, minutes, cents: q!.total_cents }]); setPick(null); setQ(null); };
   const bookCart = () => cart.length === 1
     ? preview("booking.request", { court_id: cart[0]!.court, starts_at: cart[0]!.start, minutes: cart[0]!.minutes, pay: "whole", person_id: me.value!.person.id })
@@ -178,6 +185,7 @@ export function Book() {
                 <legend>{t("ui.match_band", { level: myLevel === null ? t("ui.no_level_yet") : myLevel.toFixed(2) })}</legend>
                 <div class="court-row"><label>{t("ui.from")}<input type="number" min={0.5} max={7} step={0.25} value={om.min} onInput={(e) => setOm({ ...om, min: e.currentTarget.value })} /></label>
                   <label>{t("ui.to")}<input type="number" min={0.5} max={7} step={0.25} value={om.max} onInput={(e) => setOm({ ...om, max: e.currentTarget.value })} /></label></div>
+                {levelHidden && <p class="meta">{t("ui.match_band_hidden")}</p>}
                 <label class="check"><input type="checkbox" checked={om.ask} onChange={(e) => setOm({ ...om, ask: e.currentTarget.checked })} /> {t("ui.outside_can_ask")}</label>
                 <label class="check"><input type="checkbox" checked={om.rated} onChange={(e) => setOm({ ...om, rated: e.currentTarget.checked })} /> {t("ui.match_counts")}</label>
                 <label class="check"><input type="checkbox" checked={om.listed} onChange={(e) => setOm({ ...om, listed: e.currentTarget.checked })} /> {t("ui.list_on_play")}</label>
@@ -199,7 +207,7 @@ export function Book() {
       {ready && <div class="book-bar">
         <span class="book-bar-what"><strong>{fmt(pick!.start, { weekday: "short", day: "numeric", month: "short" })}, {fmt(pick!.start, { hour: "numeric", minute: "2-digit" })}</strong>
           <span>{chosen?.name} · {t("ui.minutes", { count: minutes })} · {pay === "whole" ? dollars(q!.total_cents, lang.value) : t("ui.your_part_now", { amount: dollars(mine, lang.value) })}</span></span>
-        <NewOnly><button class="primary" onClick={book}><Icon name="calendar-plus" />{t("ui.book_now")}</button></NewOnly>
+        <NewOnly><button class="primary" disabled={opened && !bandSet} onClick={book}><Icon name="calendar-plus" />{t("ui.book_now")}</button></NewOnly>
       </div>}
     </main>
   );
