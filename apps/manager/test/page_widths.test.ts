@@ -8,9 +8,9 @@ const root = new URL("../../..", import.meta.url).pathname;
 const read = (p: string) => readFileSync(`${root}${p}`, "utf8");
 const page = (f: string) => read(`apps/manager/src/${f}.tsx`);
 /** The pages that are tables, calendars or boards: full width. */
-const WIDE = ["Today", "Courts", "Bookings", "People", "Payments", "Reports", "Connectors", "Levels", "Mirror", "Competition", "Night", "MoveSteps"];
+const WIDE = ["Today", "Courts", "Bookings", "People", "Payments", "Reports", "Connectors", "Levels", "Mirror", "Competition", "Night", "MoveSteps", "Coaches", "Program"];
 /** Forms and feeds: the readable width. */
-const READABLE = ["Approvals", "Changes", "Chats", "Coaches", "Memberships", "Messages", "Questions", "Settings", "Roles", "Programs", "Program", "Schedule", "Usage", "Vault", "Support"];
+const READABLE = ["Approvals", "Changes", "Chats", "Memberships", "Messages", "Questions", "Settings", "Roles", "Programs", "Schedule", "Usage", "Vault", "Support"];
 
 test("the rule: every page left-aligned beside the menu, wide pages up to 1400px, the rest 760px", () => {
   const css = read("packages/ui/src/styles.css");

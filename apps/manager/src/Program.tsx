@@ -140,7 +140,7 @@ function Editor({ d, courts, look, preview, sheet, reload }: { d: Data; courts: 
             {field(t("ui.series_time"), <span class="series-pair"><input type="time" disabled={!live || !mayDo("series.edit")} value={draft.time} onInput={(e) => setDraft({ ...draft, time: e.currentTarget.value })} />
               <input type="number" min={15} max={720} step={15} aria-label={t("ui.length_minutes")} disabled={!live || !mayDo("series.edit")} value={draft.minutes} onInput={(e) => setDraft({ ...draft, minutes: e.currentTarget.value })} /></span>,
               draft.time !== usual.time || Number(draft.minutes) !== usual.minutes ? t("ui.series_changed_was", { was: `${usual.time}, ${t("ui.minutes", { count: usual.minutes })}` }) : t("ui.minutes", { count: Number(draft.minutes) || usual.minutes }))}
-            {field(t("ui.series_runs"), <output>{kept.length ? `${t("ui.date_range", { from: dayShort(kept[0]!.starts_at), to: dayShort(kept.at(-1)!.starts_at) })}${gaps.length ? ` · ${t("ui.series_skips", { dates: gaps.map((g) => dayShort(new Date(g).toISOString())).join(", ") })}` : ""}` : t("ui.series_no_dates")}</output>)}
+            {field(t("ui.series_runs"), <output>{kept.length ? `${t("ui.date_range", { from: dayShort(kept[0]!.starts_at), to: dayShort(kept.at(-1)!.starts_at) })}${gaps.length ? ` · ${t("ui.series_skips", { dates: gaps.map((g) => dayShort(new Date(Number(g)).toISOString())).join(", ") })}` : ""}` : t("ui.series_no_dates")}</output>)}
             {field(t("ui.series_court"), <select class={draft.court !== usual.court ? "changed" : undefined} disabled={!live || !mayDo("series.edit")} value={draft.court} onChange={(e) => setDraft({ ...draft, court: e.currentTarget.value })}>
               {!courts.some((c) => c.id === usual.court) && <option value={usual.court}>{courtName(usual.court) || t("ui.series_courts_vary")}</option>}
               {courts.map((c) => <option value={c.id}>{c.name}</option>)}</select>, draft.court !== usual.court ? t("ui.series_changed_was", { was: courtName(usual.court) }) : null)}
@@ -277,7 +277,7 @@ function Rules({ d, live, preview, field }: { d: Data; live: boolean; preview: P
 function Sessions({ d, upcoming, gaps, from, setFrom, preview, live, byDate, day, setDay, moved, warn, courts }: { d: Data; upcoming: Session[]; gaps: number[]; from: string; setFrom: (id: string) => void; preview: Preview; live: boolean;
   byDate: boolean; day: string | null; setDay: (id: string) => void; moved: (s: Session) => string | null; warn: (s: Session) => boolean; courts: Court[] }) {
   const p = d.program, tz = d.time_zone, now = serverNow(), at = (iso: string, o: Intl.DateTimeFormatOptions) => clubTime(iso, o, tz);
-  const today = at(new Date(now).toISOString(), { year: "numeric", month: "numeric", day: "numeric" });
+  const today = at(new Date(Number(now)).toISOString(), { year: "numeric", month: "numeric", day: "numeric" });
   const [cancelling, setCancelling] = useState<{ session: string; scope: Scope; refund: "rule" | "full" | "none"; note: string } | null>(null);
   const [adding, setAdding] = useState(false), [date, setDate] = useState({ starts: "", ends: "", courts: [] as string[], coach: "", weeks: 1 });
   const noteOf = (s: Session) => {
@@ -292,7 +292,7 @@ function Sessions({ d, upcoming, gaps, from, setFrom, preview, live, byDate, day
   const short = (names: string[]) => names.join(", ");
   return (
     <section class="card" aria-labelledby="s-sessions"><h2 id="s-sessions">{t("ui.series_sessions")}</h2>
-      <ul class="plain session-list">{rows.map(({ at: when, s }) => !s ? <li class="session-row session-gap"><span class="session-date">{at(new Date(when).toISOString(), { day: "numeric", month: "short" })}</span><span class="meta">{t("ui.series_skipped")}</span><span /></li>
+      <ul class="plain session-list">{rows.map(({ at: when, s }) => !s ? <li class="session-row session-gap"><span class="session-date">{at(new Date(Number(when)).toISOString(), { day: "numeric", month: "short" })}</span><span class="meta">{t("ui.series_skipped")}</span><span /></li>
         : <li class={`session-row${s.id === from ? " session-from" : ""}${warn(s) ? " session-clash" : ""}`}>
           {upcoming.some((u) => u.id === s.id) ? <button type="button" class="session-date link" aria-pressed={s.id === from} title={t("ui.series_from_here")} onClick={() => setFrom(s.id)}>{at(s.starts_at, { day: "numeric", month: "short" })}</button>
             : <span class="session-date">{at(s.starts_at, { day: "numeric", month: "short" })}</span>}

@@ -1166,6 +1166,33 @@ Set a coach's lesson hours. Who may: owner, manager, front desk, coach (their ow
 openpadel coach set-hours --person "Maria Lopez" --location Main --stretches '[{"weekday":1,"starts":"09:00","ends":"13:00"},{"weekday":1,"starts":"16:00","ends":"20:00"},{"weekday":3,"starts":"09:00","ends":"13:00"}]'
 ```
 
+#### openpadel coach set-pay
+
+Set a coach's pay rates. Who may: owner, manager.
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--person` | person: a name or an id | needed |  |
+| `--group-rate-cents` | whole number (cents) | needed | What the coach is paid an hour for group sessions they run. Null: not set. |
+| `--lesson-share-pct` | whole number | needed | The coach's share of what players pay for a private lesson, in percent. Null: the club's share. |
+
+```
+openpadel coach set-pay --person "Maria Lopez" --group-rate-cents 3000 --lesson-share-pct 0
+```
+
+#### openpadel coach set-pay-rules
+
+Set the club's coach pay rules. Who may: owner, manager.
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--lesson-share-pct` | whole number | needed | Coaches' share of what players pay for a lesson, for a coach with no share of their own. |
+| `--pay-day` | whole number | needed | The day of the month the club runs coach pay, for the month before. |
+
+```
+openpadel coach set-pay-rules --lesson-share-pct 0 --pay-day 1
+```
+
 #### openpadel coach set-photo
 
 Change a coach's photo. Who may: owner, manager, front desk, coach (their own).
@@ -1190,10 +1217,16 @@ Save a coach profile. Who may: owner, manager, front desk, coach (their own).
 | `--level-min` | number | needed |  |
 | `--level-max` | number | needed |  |
 | `--languages` | en \| es | needed |  |
-| `--rates` | JSON list | needed |  |
+| `--rates` | JSON list |  | The lesson prices everyone pays. Only owners and managers change them (coach.set_rates); left out, they stay as they are. |
 | `--lessons` | yes/no (the flag alone is yes) | needed | Whether members can book private lessons with this coach in the app. |
 | `--max-players` | whole number | needed |  |
 | `--translations` | JSON |  |  |
+
+`--rates` takes JSON, for example:
+
+```
+--rates '[{"minutes":60,"cents":6000},{"minutes":90,"cents":8500}]'
+```
 
 `--translations` takes JSON, for example:
 
@@ -1202,7 +1235,21 @@ Save a coach profile. Who may: owner, manager, front desk, coach (their own).
 ```
 
 ```
-openpadel coach set-profile --person "Maria Lopez" --bio ... --level-min 3.5 --level-max 8 --languages en --rates '[{"minutes":60,"cents":6000},{"minutes":90,"cents":8500}]' --lessons --max-players 8
+openpadel coach set-profile --person "Maria Lopez" --bio ... --level-min 3.5 --level-max 8 --languages en --lessons --max-players 8
+```
+
+#### openpadel coach set-rates
+
+Set a coach's lesson prices. Who may: owner, manager.
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--person` | person: a name or an id | needed |  |
+| `--rates` | JSON list | needed |  |
+| `--member-rates` | JSON list | needed | What members pay for a length, where it's less than everyone's price. A length left out: members pay the same. |
+
+```
+openpadel coach set-rates --person "Maria Lopez" --rates '[{"minutes":60,"cents":6000},{"minutes":90,"cents":8500}]' --member-rates '[{"minutes":60,"cents":1500}]'
 ```
 
 #### openpadel coach time-off-add
@@ -3041,6 +3088,18 @@ Its preview reads: "Create {name} ({kind}), {capacity} places at {price}."
 openpadel program create --location Main --kind clinic --name "Tuesday drills" --capacity 8 --price-cents 3000
 ```
 
+#### openpadel program duplicate
+
+Duplicate a program. Who may: owner, manager.
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--program` | program: a name or an id | needed |  |
+
+```
+openpadel program duplicate --program "Tuesday drills"
+```
+
 #### openpadel program publish
 
 Publish a program. Who may: owner, manager.
@@ -3053,6 +3112,19 @@ Its preview reads: "Publish {name} so players can sign up."
 
 ```
 openpadel program publish --program "Tuesday drills"
+```
+
+#### openpadel program set-backup
+
+Choose a program's backup coach. Who may: owner, manager.
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--program` | program: a name or an id | needed |  |
+| `--backup-coach-id` | id | needed |  |
+
+```
+openpadel program set-backup --program "Tuesday drills" --backup-coach-id <id>
 ```
 
 #### openpadel program set-gender
@@ -3068,6 +3140,22 @@ Its preview reads: "Change the category of {name}."
 
 ```
 openpadel program set-gender --program "Tuesday drills" --gender mixed
+```
+
+#### openpadel program set-level
+
+Set a program's level band. Who may: owner, manager.
+
+Its preview reads: "{name} is for levels {band}."
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--program` | program: a name or an id | needed |  |
+| `--level-min` | number | needed |  |
+| `--level-max` | number | needed |  |
+
+```
+openpadel program set-level --program "Tuesday drills" --level-min 3.5 --level-max 8
 ```
 
 #### openpadel program set-minimum
@@ -3120,6 +3208,23 @@ Its preview reads: "Set the price of {name} to {price}."
 
 ```
 openpadel program set-prices --program "Tuesday drills" --price-cents 3000 --member-price-cents 3000
+```
+
+#### openpadel program set-rules
+
+Set a program's booking rules. Who may: owner, manager.
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--program` | program: a name or an id | needed |  |
+| `--sign-up-opens-hours` | whole number |  | How many hours before each date sign-up opens (168: a week). Null: as soon as it's published. |
+| `--refund-window-hours` | whole number |  | Up to how many hours before the start leaving gives something back. |
+| `--refund-before-window` | full \| credit |  | Leaving before that: the money back (full) or club credit (credit, never a card refund). |
+| `--refund-inside-window` | none \| credit \| full |  | Leaving after that: nothing back, club credit, or the money back. |
+| `--who-can-join` | anyone \| in_level \| in_level_or_coach |  | anyone; in_level: only players whose level is in its band; in_level_or_coach: those, and anyone the coach or the desk signs up. |
+
+```
+openpadel program set-rules --program "Tuesday drills"
 ```
 
 #### openpadel program set-sign-up
@@ -3484,6 +3589,20 @@ Its preview reads: "Add {name} on {when}, on {courts}."
 
 ```
 openpadel session add --program "Tuesday drills" --starts-at "2026-11-20 18:00" --ends-at "2026-11-20 18:00" --courts "Court 1,Court 2"
+```
+
+#### openpadel session confirm-pay
+
+Confirm a date ran, for coach pay. Who may: owner, manager, coach (their own).
+
+Its preview reads: "{program} on {when} ran with {coach}: nobody was checked in, and its {hours} count toward {coach}'s pay from now on. {note}"
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--session-id` | id | needed |  |
+
+```
+openpadel session confirm-pay --session-id <id>
 ```
 
 #### openpadel session cover
