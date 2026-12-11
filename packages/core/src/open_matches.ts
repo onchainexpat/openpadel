@@ -15,6 +15,7 @@ import { callOff } from "./desk_pay.ts";
 import { abandonPayment } from "./programs.ts";
 import { deadlineSql, hostOf, notOwing, pastDeadline, playerAt, playerOrParents, policyOf, refundPayment, refundTarget, refundUpTo, seatFor, shares } from "./booking_pay.ts";
 import { band, levelOf, openMatchOf } from "./match_rules.ts";
+import { hiddenLevels } from "./level_privacy.ts";
 import { notJunior, requireWaiver } from "./households.ts";
 import { areFriends } from "./friends.ts";
 
@@ -95,7 +96,9 @@ export const bookingAnswerAsk = defineAction({
     if (r.status !== "requested") throw new KumiError("error.request_answered");
     const m = await matchFacts(ctx.db, r.booking_id);
     const person = (await readRow(ctx.db, "person", r.person_id, "thing.person")).row.display_name as string;
-    const level = r.level === null ? both("plan.booking.no_level") : Number(r.level).toFixed(2);
+    // Their level as they let the host see it (level_privacy.ts): a host they haven't played with may not.
+    const hidden = (await hiddenLevels(ctx.db, { personId: ctx.actor.personId, memberOnly: ctx.actor.memberOnly }, [r.person_id])).has(r.person_id);
+    const level = hidden ? both("level.hidden_word") : r.level === null ? both("plan.booking.no_level") : Number(r.level).toFixed(2);
     if (i.approve && (!isOpen(m, ctx.now) || m.seated >= m.players)) throw new KumiError(isOpen(m, ctx.now) ? "error.booking_full" : "error.invite_closed");
     return { title: both("action.booking.answer_ask"), reads: [read], locationId: m.location_id, ownerIds: m.organiser_id ? [m.organiser_id] : [], undo: { kind: "compensating" },
       summary: i.approve ? both("plan.booking.approve_ask", { person, level, band: band(m.om), share: usd(m.share), hours: both("count.hours", { count: APPROVED_HOLD_MINUTES / 60 }) })

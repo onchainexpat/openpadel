@@ -2295,6 +2295,21 @@ Its preview reads: "Set levels after {program}, {when}: {changes}. Reason: {reas
 openpadel level set-session --session-id <id> --reason "Rain on the outdoor courts" --levels '[{"person_id":"<id>","level":3.5}]'
 ```
 
+#### openpadel level shown-to
+
+Choose who sees your level. Who may: owner, manager, member (their own).
+
+Its preview reads: "Show your level to: {who} (now: {was}). Staff and the club's coaches always see it, and teams and open matches still use it."
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--person` | person: a name or an id | needed |  |
+| `--shown-to` | club \| players \| me | needed |  |
+
+```
+openpadel level shown-to --person "Maria Lopez" --shown-to club
+```
+
 ### location
 
 #### openpadel location create
@@ -3335,6 +3350,22 @@ Its preview reads: "Enter the score for your match on {court}, {when}: you and {
 
 ```
 openpadel result enter --booking-id <id> --person "Maria Lopez" --partner "Maria Lopez" --sets '[{"us":6,"them":4}]'
+```
+
+#### openpadel result fix
+
+Fix the score. Who may: owner, manager, member (their own).
+
+Its preview reads: "Fix the score for your match on {court}, {when} from {was} to {score}: you and {partner} {result} against {opponents}. Their answer starts over: they have until {date} to confirm or dispute the new score; after that it counts as entered, and {counts}."
+
+| Flag | Takes | | What it is |
+|---|---|---|---|
+| `--game-id` | id | needed |  |
+| `--person` | person: a name or an id | needed |  |
+| `--sets` | JSON list | needed |  |
+
+```
+openpadel result fix --game-id <id> --person "Maria Lopez" --sets '[{"us":6,"them":4}]'
 ```
 
 #### openpadel result resolve

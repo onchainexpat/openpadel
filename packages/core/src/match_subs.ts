@@ -17,6 +17,7 @@ import { endOffer, matchFacts, paidBy, seatOf } from "./open_matches.ts";
 import { areFriends } from "./friends.ts";
 import { friendsAllowed } from "./kids.ts";
 import { band, joinRule, levelOf } from "./match_rules.ts";
+import { hiddenLevels } from "./level_privacy.ts";
 import { notJunior, requireWaiver } from "./households.ts";
 import { charge, chargeLine, howPaid } from "./charge.ts";
 
@@ -66,7 +67,11 @@ export const bookingOfferPlace = defineAction({
       friend = await nameOf(ctx.db, i.to_person_id);
       if (await seatOf(ctx.db, i.booking_id, i.to_person_id)) throw new KumiError("error.sub_in_match", { name: friend });
       const level = await levelOf(ctx.db, i.to_person_id);
-      if (joinRule(m.om, level) !== "join") throw new KumiError("error.sub_outside_band", { name: friend, level: levelText(level), band: band(m.om) });
+      if (joinRule(m.om, level) !== "join") {
+        // Outside the band either way; the number only if the friend lets this player see it (level_privacy.ts).
+        if ((await hiddenLevels(ctx.db, { personId: ctx.actor.personId, memberOnly: ctx.actor.memberOnly }, [i.to_person_id])).has(i.to_person_id)) throw new KumiError("error.sub_outside_band_hidden", { name: friend, band: band(m.om) });
+        throw new KumiError("error.sub_outside_band", { name: friend, level: levelText(level), band: band(m.om) });
+      }
     }
     // What comes back when the sub pays: all of it before the deadline; after it, the club's rule for a sub.
     const policy = await policyOf(ctx.db, i.booking_id), late = await pastDeadline(ctx.db, i.booking_id, ctx.now);

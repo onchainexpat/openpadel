@@ -9,6 +9,7 @@ import { uuidv7 } from "./ids.ts";
 import { atLocal, localDate, localParts, onDate } from "./clock.ts";
 import { dayText, endDay, kindList, lastTryAt, periodCents, planPrice } from "./memberships.ts";
 import { band } from "./match_rules.ts";
+import { hiddenLevels } from "./level_privacy.ts";
 import { gameView, teamsFor } from "./results.ts";
 import { namesFor, pairText } from "./junior_names.ts";
 import { hasPushDevice } from "./push.ts";
@@ -175,7 +176,8 @@ function backWords(card: number, desk: number, credit = 0, playtomic = 0): Text 
 /** A court booking: where and when (in its location's time), and who's in it. */
 /** Where a scored game was played, for its messages: a court booking's details, or a tournament or league match's. */
 async function gameWhere(db: Db, g: { booking_id: string | null; fixture_id?: string | null }, tz: string) {
-  if (g.booking_id) { const b = await bookingInfo(db, g.booking_id); return { base: b.base, link: `/match/${b.id}` }; }
+  // A court's score has its own screen (the score, who has answered, the levels it moved).
+  if (g.booking_id) { const b = await bookingInfo(db, g.booking_id); return { base: b.base, link: `/match/${b.id}/score` }; }
   const f = await fixtureInfo(db, g.fixture_id!, tz, true);
   return { base: { court: f?.court ?? "", location: "", when: f?.when ?? when(null, tz), code: "", minutes: 0, coach: "" }, link: "/competitions" };
 }
@@ -417,10 +419,12 @@ const composers: Record<string, (c: Ctx, p: any) => Promise<Draft[]>> = {
   },
   async "booking.asked"({ db }, p: { request_id: string }) {
     const r = await db.selectFrom("join_request").innerJoin("person", "person.id", "join_request.person_id").innerJoin("open_match", "open_match.booking_id", "join_request.booking_id")
-      .select(["join_request.booking_id", "join_request.level", "person.display_name", "open_match.level_min", "open_match.level_max"]).where("join_request.id", "=", p.request_id).executeTakeFirstOrThrow();
+      .select(["join_request.booking_id", "join_request.person_id", "join_request.level", "person.display_name", "open_match.level_min", "open_match.level_max"]).where("join_request.id", "=", p.request_id).executeTakeFirstOrThrow();
     const b = await bookingInfo(db, r.booking_id);
     if (!b.organiser_id) return [];
-    const level = r.level === null ? both("plan.booking.no_level") : Number(r.level).toFixed(2);
+    // As they let the host see it (level_privacy.ts).
+    const hidden = (await hiddenLevels(db, b.organiser_id, [r.person_id])).has(r.person_id);
+    const level = hidden ? both("level.hidden_word") : r.level === null ? both("plan.booking.no_level") : Number(r.level).toFixed(2);
     return [{ to: b.organiser_id, kind: "match_ask", params: { ...b.base, person: r.display_name, level, band: band(r) }, purpose: "account", essential: false, email: true,
       link: `/match/${b.id}`, staleAt: new Date(b.start) }];
   },
@@ -591,6 +595,17 @@ const composers: Record<string, (c: Ctx, p: any) => Promise<Draft[]>> = {
     for (const x of g.b) {
       const seen = await teamsFor(db, g, x.person_id);   // a junior stays "Junior player" to the other pair
       out.push({ to: x.person_id, kind: "result_to_confirm", params: { ...b.base, person: seen.name(g.entered_by), teamA: seen.teamA, teamB: seen.teamB, score: g.score, date: when(g.confirm_by, tz) },
+        purpose: "account" as const, essential: false, email: true, link: b.link, staleAt: g.confirm_by });
+    }
+    return out;
+  },
+  // The side that entered it fixed it before anyone answered: the other side's 48 hours start again.
+  async "result.fixed"({ db, tz }, p: { game_id: string; person_id: string }) {
+    const g = await gameView(db, p.game_id), b = await gameWhere(db, g, tz);
+    const out: Draft[] = [];
+    for (const x of g.b) {
+      const seen = await teamsFor(db, g, x.person_id);
+      out.push({ to: x.person_id, kind: "result_fixed", params: { ...b.base, person: seen.name(p.person_id), teamA: seen.teamA, teamB: seen.teamB, score: g.score, date: when(g.confirm_by, tz) },
         purpose: "account" as const, essential: false, email: true, link: b.link, staleAt: g.confirm_by });
     }
     return out;

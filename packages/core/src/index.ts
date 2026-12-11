@@ -55,6 +55,7 @@ export * from "./games.ts";
 export * from "./levels.ts";
 export * from "./ratings.ts";
 export * from "./level_tools.ts";
+export * from "./level_privacy.ts";
 export * from "./level_import.ts";
 export * from "./level_claims.ts";
 export * from "./brought_in.ts";
