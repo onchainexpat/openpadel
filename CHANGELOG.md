@@ -7,6 +7,34 @@ server starts.
 
 openPadel was called Kumi until 7 November 2026; the releases from before then keep the name they had.
 
+## Unreleased
+
+### When updating
+Nothing to do. Every member's level stays seen by the club's members, as before, until they choose otherwise.
+
+### Added
+- **Add the score, a screen of its own.** A court game's score has its own page, from the match's page, My places once
+  it's played, and the messages about a score: "Add the score", the day, court and whether it counts for levels, in the
+  club's time zone. The teams come from the booking (or the fair ones to start from, with your partner to pick, in the
+  same preview as the score), and each set's games are tapped, 0 to 7, with a set to add where a game had more.
+- **Both teams confirm.** Each of the four with where they stand (Confirmed, Confirm below, Waiting, Disputed), and the
+  rule with its real times: it locks when someone from each team agrees, the team that entered it can fix it until the
+  other side's time to answer runs out, and if the teams disagree the club decides. Confirm score and Not what happened
+  at the foot, each through its preview, and what the club decided once it has.
+- **Fixing a score.** Before the other side answers, the team that entered a score can fix it. The preview says the
+  new score and that the other side's 48 hours start again, and they're told. Once it's locked, it's a dispute.
+- **Levels after it counts.** Once a rated game counts, each player's move ("3.20 → 3.24", "+0.04") and why yours
+  moved, on the score screen. The court camera's card shows there too when its plugin has one for the game.
+- **Who can see my level.** A member chooses, on My level: club members (as before), players in my games and matches,
+  or only me. Staff and the club's coaches always see it, and it never changes what's worked out from it (fit, bands,
+  fair teams). Where it's hidden, it reads "Level hidden": open matches and their pages, the teams card (with no
+  chances shown), a host's join requests and the message about one, a friend offered a place, the score screen, and a
+  member's assistant reading the club through its connector.
+
+### Changed
+- My level's review button says "Ask a coach to review my level (free)".
+- A match's page shows the score and links to its screen, rather than entering it in place.
+
 ## 0.11.1 (2026-12-10)
 
 ### When updating
