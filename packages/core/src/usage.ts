@@ -3,7 +3,11 @@
 // language), texts and email each count in the club's month, at the prices in the server's settings (OPENPADEL_PRICES):
 // a hosted club is billed from it, and a club on its own keys sees what its providers will charge.
 //
-// At 80% of the cap and at the cap the owner and managers hear once each. Past the cap, plus any amount the owner
+// Each count also goes on the club day it happened (usage_day, migration 146), by what used it, in the same statement:
+// the Usage page's days and AI by what used it. The month's row stays what the cap and the bill count.
+//
+// At the share of the cap the owner chose (50, 80 or 90%; 80% unless changed) and at the cap the owner and managers
+// hear once each. Past the cap, plus any amount the owner
 // allows over it for a busy month (the limit), what can wait waits for the 1st: drafts stop and the staff write
 // the words themselves, club news emails wait, and texts that can wait go in the app and by email instead.
 // Decisions (a fact sent word for word, or the question to the staff), sign-in codes, booking confirmations and
@@ -50,8 +54,12 @@ export const claudeCents = (model: "haiku" | "sonnet", t: { input: number; outpu
   (t.input * prices[`${model}_input`] + (t.cacheWrite ?? 0) * prices[`${model}_input`] * 1.25 + (t.cacheRead ?? 0) * prices[`${model}_input`] * 0.1
     + t.output * prices[`${model}_output`]) / 1_000_000;
 
-/** The share of the cap that brings the first message. */
+/** The share of the cap that brings the first message, unless the owner chose another (ALERT_PERCENTS). */
 export const NEAR_SHARE = 0.8;
+/** The shares of the cap the owner may choose for the first message. */
+export const ALERT_PERCENTS = [50, 80, 90] as const;
+/** What used the AI, for Ask openPadel: its staff side or its members' side ('' for every other kind). */
+export type UsageAgent = "" | "staff" | "member";
 /** What can't wait keeps going up to this many times the limit, and at least ESSENTIAL_FLOOR cents. */
 export const ESSENTIAL_CEILING = 2, ESSENTIAL_FLOOR = 200;
 
@@ -63,11 +71,13 @@ export function nextMonthStart(month: string, tz: string): Date {
   return atLocal(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 1, 0, tz);
 }
 
-type Cap = { tz: string; cap: number; over: number };
+type Cap = { tz: string; cap: number; over: number; percent: number };
 async function capOf(db: Db | Trx): Promise<Cap | null> {
-  const c = await db.selectFrom("club").select(["time_zone", "usage_cap_cents", "usage_over_cents"]).executeTakeFirst();
-  return c ? { tz: c.time_zone, cap: c.usage_cap_cents, over: c.usage_over_cents } : null;
+  const c = await db.selectFrom("club").select(["time_zone", "usage_cap_cents", "usage_over_cents", "usage_alert_percent"]).executeTakeFirst();
+  return c ? { tz: c.time_zone, cap: c.usage_cap_cents, over: c.usage_over_cents, percent: c.usage_alert_percent } : null;
 }
+/** The amount that brings the first message. */
+const nearOf = (c: Cap) => c.cap * c.percent / 100;
 const limitOf = (c: { cap: number; over: number }) => c.cap + c.over;
 const ceilingOf = (c: { cap: number; over: number }) => Math.max(limitOf(c) * ESSENTIAL_CEILING, ESSENTIAL_FLOOR);
 async function spentIn(db: Db | Trx, month: string): Promise<number> {
@@ -88,15 +98,22 @@ export async function usageAllows(db: Db, need: UsageNeed, cents: number, now = 
 
 /** Something the club's paid outside services did: counted in its club month, and the owner and managers told
  *  when it brings the month to 80% of the cap, to the cap, or past what's allowed over it. */
-export async function countUsage(db: Db, kind: UsageKind, add: { count?: number; input_tokens?: number; output_tokens?: number; segments?: number; cents: number }, now = new Date()): Promise<void> {
+export async function countUsage(db: Db, kind: UsageKind, add: { count?: number; input_tokens?: number; output_tokens?: number; segments?: number; cents: number; agent?: UsageAgent }, now = new Date()): Promise<void> {
   const c = await capOf(db);
   if (!c) return;
-  const month = monthOf(now, c.tz), v = { count: add.count ?? 1, input_tokens: add.input_tokens ?? 0, output_tokens: add.output_tokens ?? 0, segments: add.segments ?? 0, cents: add.cents };
-  await sql`INSERT INTO usage_month (month, kind, count, input_tokens, output_tokens, segments, cents, updated_at)
+  const month = monthOf(now, c.tz), day = localDate(now, c.tz), agent = kind === "ai_assistant" ? add.agent ?? "" : "";
+  const v = { count: add.count ?? 1, input_tokens: add.input_tokens ?? 0, output_tokens: add.output_tokens ?? 0, segments: add.segments ?? 0, cents: add.cents };
+  // The month and the day in one statement: the days of a month never add up to more, or less, than it.
+  await sql`WITH m AS (INSERT INTO usage_month (month, kind, count, input_tokens, output_tokens, segments, cents, updated_at)
     VALUES (${month}::date, ${kind}, ${v.count}, ${v.input_tokens}, ${v.output_tokens}, ${v.segments}, ${v.cents}, ${now})
     ON CONFLICT (month, kind) DO UPDATE SET count = usage_month.count + excluded.count, input_tokens = usage_month.input_tokens + excluded.input_tokens,
       output_tokens = usage_month.output_tokens + excluded.output_tokens, segments = usage_month.segments + excluded.segments,
-      cents = usage_month.cents + excluded.cents, updated_at = excluded.updated_at`.execute(db);
+      cents = usage_month.cents + excluded.cents, updated_at = excluded.updated_at RETURNING 1)
+    INSERT INTO usage_day (day, kind, agent, count, input_tokens, output_tokens, segments, cents, updated_at)
+    VALUES (${day}::date, ${kind}, ${agent}, ${v.count}, ${v.input_tokens}, ${v.output_tokens}, ${v.segments}, ${v.cents}, ${now})
+    ON CONFLICT (day, kind, agent) DO UPDATE SET count = usage_day.count + excluded.count, input_tokens = usage_day.input_tokens + excluded.input_tokens,
+      output_tokens = usage_day.output_tokens + excluded.output_tokens, segments = usage_day.segments + excluded.segments,
+      cents = usage_day.cents + excluded.cents, updated_at = excluded.updated_at`.execute(db);
   await sayAlerts(db, month, c, await spentIn(db, month), now);
 }
 /** A call to a model that answered, at its price per token. */
@@ -109,14 +126,17 @@ export const countEmail = (db: Db, now = new Date()) => countUsage(db, "email", 
 /** Which message is due: the highest level reached that hasn't been said for this cap (or limit) this month.
  *  Saying one counts as saying the ones below it. With nothing allowed over the cap, the cap pauses at once. */
 async function sayAlerts(db: Db, month: string, c: Cap, spent: number, now: Date) {
-  const level = c.over > 0 && spent >= limitOf(c) ? "paused" : spent >= c.cap ? (c.over > 0 ? "over" : "reached") : spent >= c.cap * NEAR_SHARE ? "near" : null;
+  const level = c.over > 0 && spent >= limitOf(c) ? "paused" : spent >= c.cap ? (c.over > 0 ? "over" : "reached") : spent >= nearOf(c) ? "near" : null;
   if (!level) return;
   await db.insertInto("usage_alert").values({ month, near_cap: null, reached_cap: null, paused_limit: null }).onConflict((oc) => oc.column("month").doNothing()).execute();
-  const set = level === "near" ? { near_cap: c.cap } : level === "paused" ? { near_cap: c.cap, reached_cap: c.cap, paused_limit: limitOf(c) } : { near_cap: c.cap, reached_cap: c.cap };
+  const near = { near_cap: c.cap, near_percent: c.percent };
+  const set = level === "near" ? near : level === "paused" ? { ...near, reached_cap: c.cap, paused_limit: limitOf(c) } : { ...near, reached_cap: c.cap };
   const col = level === "near" ? "near_cap" : level === "paused" ? "paused_limit" : "reached_cap", value = level === "paused" ? limitOf(c) : c.cap;
-  const r = await db.updateTable("usage_alert").set(set).where("month", "=", month).where((eb) => eb.or([eb(col, "is", null), eb(col, "!=", value)])).executeTakeFirst();
+  // The first message again only for a new cap or a new share (said before the choice existed: at 80%).
+  const r = await db.updateTable("usage_alert").set(set).where("month", "=", month).where((eb) => eb.or([eb(col, "is", null), eb(col, "!=", value),
+    ...(level === "near" ? [eb(sql<number>`coalesce(near_percent, 80)`, "!=", c.percent)] : [])])).executeTakeFirst();
   if (!Number(r.numUpdatedRows)) return;
-  await runAsSystem(db, "club.usage_alert", { level, spent_cents: Math.round(spent), cap_cents: c.cap, over_cents: c.over, month }, "usage", { now });
+  await runAsSystem(db, "club.usage_alert", { level, spent_cents: Math.round(spent), cap_cents: c.cap, over_cents: c.over, month, percent: c.percent }, "usage", { now });
 }
 
 type Line = { count: number; input_tokens: number; output_tokens: number; segments: number; cents: number };
@@ -161,8 +181,8 @@ export async function usageView(db: Db | Trx, now = new Date()) {
   const month = monthOf(now, c.tz), by = await monthsOf(db);
   const kinds = by.get(month) ?? Object.fromEntries(USAGE_KINDS.map((k) => [k, empty()])) as Record<UsageKind, Line>;
   const spent = total(kinds), limit = limitOf(c);
-  const state = spent >= limit ? "paused" : spent >= c.cap ? "over" : spent >= c.cap * NEAR_SHARE ? "near" : "ok";
-  return { month, cap_cents: c.cap, over_cents: c.over, limit_cents: limit, ceiling_cents: ceilingOf(c), spent_cents: Math.round(spent), share: c.cap ? spent / c.cap : null,
+  const state = spent >= limit ? "paused" : spent >= c.cap ? "over" : spent >= nearOf(c) ? "near" : "ok";
+  return { month, cap_cents: c.cap, over_cents: c.over, limit_cents: limit, ceiling_cents: ceilingOf(c), alert_percent: c.percent, spent_cents: Math.round(spent), share: c.cap ? spent / c.cap : null,
     state, resets: nextMonthStart(month, c.tz).toISOString(), prices,
     kinds: Object.fromEntries(USAGE_KINDS.map((k) => [k, { ...kinds[k], cents: Math.round(kinds[k].cents) }])) as Record<UsageKind, Line>,
     history: [...by.entries()].filter(([m]) => m < month).slice(0, 12).map(([m, k]) => ({ month: m, cents: Math.round(total(k)),
@@ -176,7 +196,8 @@ const usd = (cents: number): Text => ({ en: money(cents, "en", "USD"), es: money
 export const usageAlert = defineAction({
   name: "club.usage_alert", version: 1, system: true, internal: true,
   input: z.object({ level: z.enum(["near", "reached", "over", "paused"]), spent_cents: z.number().check(z.int(), z.minimum(0)), cap_cents: z.number().check(z.int(), z.minimum(0)),
-    over_cents: z.number().check(z.int(), z.minimum(0)), month: z.string().check(z.regex(/^\d{4}-\d{2}-01$/)) }),
+    over_cents: z.number().check(z.int(), z.minimum(0)), month: z.string().check(z.regex(/^\d{4}-\d{2}-01$/)),
+    percent: z.optional(z.number().check(z.int(), z.minimum(1), z.maximum(100))) }),
   async plan(_ctx, i) {
     return { title: both("action.club.usage_alert"), summary: both(`plan.club.usage_${i.level}`, { spent: usd(i.spent_cents), cap: usd(i.cap_cents) }), reads: [], undo: { kind: "none" } };
   },
@@ -191,16 +212,21 @@ export const usageCapSet = defineAction({
   input: z.object({
     cap_cents: z.number().check(z.int(), z.minimum(0), z.maximum(10_000_000), z.describe("What the club may spend a month on AI, texts and email, in cents ($50 is 5000).")),
     over_cents: z.optional(z.number().check(z.int(), z.minimum(0), z.maximum(10_000_000), z.describe("How much more is allowed in a busy month before what can wait pauses, in cents. 0: none."))),
+    alert_percent: z.optional(z.union([z.literal(50), z.literal(80), z.literal(90)]).check(z.describe("The share of the cap at which the owner and managers first hear: 50, 80 or 90."))),
   }),
   async plan(ctx, i) {
     const c = (await capOf(ctx.db))!, over = i.over_cents ?? c.over, month = monthOf(ctx.now, c.tz), spent = await spentIn(ctx.db, month);
     const params = { cap: usd(i.cap_cents), over: usd(over), spent: usd(Math.round(spent)) };
     const key = spent >= i.cap_cents + over ? "plan.club.usage_cap_set_paused" : over > 0 ? "plan.club.usage_cap_set_over" : "plan.club.usage_cap_set";
-    return { title: both("action.club.usage_cap_set"), summary: both(key, params), reads: [], undo: { kind: "reversible" } };
+    // And, when it changes, when the owner and managers first hear.
+    const said = both(key, params), percent = i.alert_percent ?? c.percent;
+    const alert = percent !== c.percent ? both("plan.club.usage_alert_at", { percent, amount: usd(Math.round(i.cap_cents * percent / 100)) }) : null;
+    return { title: both("action.club.usage_cap_set"), summary: alert ? { en: `${said.en} ${alert.en}`, es: `${said.es} ${alert.es}` } : said, reads: [], undo: { kind: "reversible" } };
   },
   async apply(ctx, i) {
     const c = (await capOf(ctx.trx))!;
-    await ctx.update("club", "singleton", { usage_cap_cents: i.cap_cents, ...(i.over_cents !== undefined ? { usage_over_cents: i.over_cents } : {}) });
+    await ctx.update("club", "singleton", { usage_cap_cents: i.cap_cents, ...(i.over_cents !== undefined ? { usage_over_cents: i.over_cents } : {}),
+      ...(i.alert_percent !== undefined ? { usage_alert_percent: i.alert_percent } : {}) });
     const month = monthOf(ctx.now, c.tz);
     if (i.cap_cents + (i.over_cents ?? c.over) > await spentIn(ctx.trx, month)) {
       // The "paused" alerts this month need nobody now.

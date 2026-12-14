@@ -739,13 +739,14 @@ const composers: Record<string, (c: Ctx, p: any) => Promise<Draft[]>> = {
     if (isRestoreJob(p.job)) return [];
     return (await managers(db)).map((to) => ({ to, kind: "ops_cleared_staff", params: { job: both(`ops.job_${p.job}`) }, purpose: "staff" as const, essential: true, email: true, link: "/" }));
   },
-  // The club's monthly meter (usage.ts): 80% of the cap, the cap, and past what's allowed over it. Each said once
-  // per cap. "Reached" with nothing allowed over, and "paused", stay on Today until the cap is raised or seen to.
-  async "usage.cap"({ db, tz }, p: { level: "near" | "reached" | "over" | "paused"; spent_cents: number; cap_cents: number; over_cents: number; month: string }) {
+  // The club's monthly meter (usage.ts): the share of the cap the owner chose (80% before the choice), the cap, and
+  // past what's allowed over it. Each said once per cap. "Reached" with nothing allowed over, and "paused", stay on
+  // Today until the cap is raised or seen to.
+  async "usage.cap"({ db, tz }, p: { level: "near" | "reached" | "over" | "paused"; spent_cents: number; cap_cents: number; over_cents: number; month: string; percent?: number }) {
     const resets = nextMonthStart(p.month, tz);
     // The meter is in US dollars, as the services bill them, whatever the club's currency.
     const $ = (c: number): Text => ({ en: money(c, "en", "USD"), es: money(c, "es", "USD") });
-    const params = { spent: $(p.spent_cents), cap: $(p.cap_cents), over: $(p.over_cents), limit: $(p.cap_cents + p.over_cents), resets: dayText(localDate(resets, tz)) };
+    const params = { spent: $(p.spent_cents), cap: $(p.cap_cents), over: $(p.over_cents), limit: $(p.cap_cents + p.over_cents), resets: dayText(localDate(resets, tz)), percent: p.percent ?? 80 };
     return (await managers(db)).map((to) => ({ to, kind: `usage_${p.level}_staff`, params, purpose: "staff" as const, essential: true, email: true, link: "/usage", staleAt: resets }));
   },
   // The day the club's Kumi ends (leaving.ts): the owner hears at once, a week before and a day before, to download
