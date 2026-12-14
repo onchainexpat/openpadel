@@ -6,7 +6,7 @@
 import { Hono, type Context } from "hono";
 import { sql } from "kysely";
 import { both, t, productName, type Key, type Lang } from "@kumi/i18n";
-import { AREAS, ASK_ENDED, areaOf, decide, KumiError, mayAnswer, PLUGIN_OWN, undoReason, type Actor, type Db } from "@kumi/core";
+import { AREAS, ASK_ENDED, areaOf, decide, KumiError, mayAnswer, onDate, PLUGIN_OWN, undoReason, type Actor, type Db } from "@kumi/core";
 import { seesChats } from "./chats.ts";
 
 /** Who made a change, as the filter has it: a person in the apps, an assistant through /mcp, or the club's own
@@ -138,7 +138,11 @@ export function changeRoutes(db: Db, actor: (c: Context<any>) => Actor, lang: (c
     const a = actor(c), { chats } = await allowed(a), l = lang(c);
     const limit = Math.min(200, Math.max(1, Math.floor(Number(c.req.query("limit") ?? 50)) || 50));
     const before = c.req.query("before"), who = c.req.query("who") as Who | undefined, type = c.req.query("type"), cards = c.req.query("plugin_cards") === "1";
+    // `day`: one club date's changes (Usage's picked day links here).
+    const day = c.req.query("day");
     if (before && !/^[0-9a-f-]{36}$/i.test(before)) throw new KumiError("error.invalid_input", { details: "before" }, 400);
+    if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new KumiError("error.invalid_input", { details: "day (YYYY-MM-DD)" }, 400);
+    const tz = day ? (await db.selectFrom("club").select("time_zone").executeTakeFirstOrThrow()).time_zone : "";
     if (who && !WHO.includes(who)) throw new KumiError("error.invalid_input", { details: "who" }, 400);
     const area = type ? AREAS.find((x) => x.key === type) : undefined;
     if (type && !area) throw new KumiError("error.invalid_input", { details: "type" }, 400);
@@ -147,6 +151,7 @@ export function changeRoutes(db: Db, actor: (c: Context<any>) => Actor, lang: (c
       .$if(!chats, (q) => q.where("action_run.action", "not like", "chat.%"))
       .$if(!cards, (q) => q.where("action_run.action", "not in", PLUGIN_OWN))
       .$if(Boolean(before), (q) => q.where("action_run.id", "<", before!))
+      .$if(Boolean(day), (q) => q.where("action_run.created_at", ">=", onDate(day!, "00:00", tz)).where("action_run.created_at", "<", onDate(day!, "24:00", tz)))
       .$if(who === "people", (q) => q.where("action_run.actor_person_id", "is not", null).where("action_run.via", "not like", "mcp:%"))
       .$if(who === "assistants", (q) => q.where("action_run.via", "like", "mcp:%"))
       .$if(who === "club", (q) => q.where("action_run.actor_person_id", "is", null))

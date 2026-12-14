@@ -48,7 +48,9 @@ export interface SentBefore {
 /** The usage meter a database had: each club month's counts by kind, and the 80%, cap and paused messages said. */
 export interface MeterBefore {
   months: Array<{ month: string; kind: string; count: number; input_tokens: string; output_tokens: string; segments: number; cents: string; updated_at: Date }>;
-  alerts: Array<{ month: string; near_cap: number | null; reached_cap: number | null; paused_limit: number | null }>;
+  alerts: Array<{ month: string; near_cap: number | null; reached_cap: number | null; paused_limit: number | null; near_percent?: number | null }>;
+  /** Each club day's share (migration 146); none from a database before it. */
+  days?: Array<{ day: string; kind: string; agent: string; count: number; input_tokens: string; output_tokens: string; segments: number; cents: string; updated_at: Date }>;
 }
 /** What a database had taken away on request, which a copy from before then would bring back (each its rows, as
  *  GONE's read gives them). */
@@ -309,9 +311,12 @@ async function timeline(db: ReturnType<typeof connect>): Promise<string | null> 
 async function readMeter(db: Db): Promise<MeterBefore> {
   const months = (await sql<MeterBefore["months"][number]>`SELECT month::text AS month, kind, count, input_tokens::text AS input_tokens,
     output_tokens::text AS output_tokens, segments, cents::text AS cents, updated_at FROM usage_month`.execute(db).catch(() => ({ rows: [] }))).rows;
-  const alerts = (await sql<MeterBefore["alerts"][number]>`SELECT month::text AS month, near_cap, reached_cap, paused_limit FROM usage_alert`
-    .execute(db).catch(() => ({ rows: [] }))).rows;
-  return { months, alerts };
+  const alerts = (await sql<MeterBefore["alerts"][number]>`SELECT month::text AS month, near_cap, reached_cap, paused_limit, near_percent FROM usage_alert`
+    .execute(db).catch(() => sql<MeterBefore["alerts"][number]>`SELECT month::text AS month, near_cap, reached_cap, paused_limit FROM usage_alert`.execute(db))
+    .catch(() => ({ rows: [] }))).rows;
+  const days = (await sql<NonNullable<MeterBefore["days"]>[number]>`SELECT day::text AS day, kind, agent, count, input_tokens::text AS input_tokens,
+    output_tokens::text AS output_tokens, segments, cents::text AS cents, updated_at FROM usage_day`.execute(db).catch(() => ({ rows: [] }))).rows;
+  return days.length ? { months, alerts, days } : { months, alerts };
 }
 
 /** Each club month and kind keeps the larger count (the meter only ever goes up within a month), and a message either
@@ -333,11 +338,21 @@ async function carryMeter(db: Db | Trx, u: MeterBefore | undefined): Promise<str
       RETURNING u.month::text AS month`.execute(db);
     for (const row of r.rows) months.add(row.month);
   }
+  // The days the same way, so a carried month's days still add up to it.
+  if (u.days?.length) {
+    await sql`INSERT INTO usage_day AS u (day, kind, agent, count, input_tokens, output_tokens, segments, cents, updated_at)
+      SELECT s.day, s.kind, s.agent, s.count, s.input_tokens, s.output_tokens, s.segments, s.cents, s.updated_at
+      FROM jsonb_to_recordset(${JSON.stringify(u.days)}::jsonb) AS s(day date, kind text, agent text, count int, input_tokens bigint, output_tokens bigint, segments int, cents numeric, updated_at timestamptz)
+      WHERE s.kind = ANY(${USAGE_KINDS})
+      ON CONFLICT (day, kind, agent) DO UPDATE SET count = greatest(u.count, excluded.count), input_tokens = greatest(u.input_tokens, excluded.input_tokens),
+        output_tokens = greatest(u.output_tokens, excluded.output_tokens), segments = greatest(u.segments, excluded.segments),
+        cents = greatest(u.cents, excluded.cents), updated_at = greatest(u.updated_at, excluded.updated_at)`.execute(db);
+  }
   if (u.alerts.length) {
-    await sql`INSERT INTO usage_alert AS a (month, near_cap, reached_cap, paused_limit)
-      SELECT s.month, s.near_cap, s.reached_cap, s.paused_limit FROM jsonb_to_recordset(${JSON.stringify(u.alerts)}::jsonb) AS s(month date, near_cap int, reached_cap int, paused_limit int)
+    await sql`INSERT INTO usage_alert AS a (month, near_cap, reached_cap, paused_limit, near_percent)
+      SELECT s.month, s.near_cap, s.reached_cap, s.paused_limit, s.near_percent FROM jsonb_to_recordset(${JSON.stringify(u.alerts)}::jsonb) AS s(month date, near_cap int, reached_cap int, paused_limit int, near_percent int)
       ON CONFLICT (month) DO UPDATE SET near_cap = coalesce(a.near_cap, excluded.near_cap), reached_cap = coalesce(a.reached_cap, excluded.reached_cap),
-        paused_limit = coalesce(a.paused_limit, excluded.paused_limit)`.execute(db);
+        paused_limit = coalesce(a.paused_limit, excluded.paused_limit), near_percent = coalesce(a.near_percent, excluded.near_percent)`.execute(db);
   }
   return [...months].sort();
 }

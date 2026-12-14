@@ -346,18 +346,18 @@ openpadel alerts
 
 ### openpadel reports
 
-Reports. A location's money and use, day by day, between two dates (both included), as the Reports page shows it.
+Reports. Money and use between two dates (both included, at most 92 days), for one location or all of them (no location_id), as the Reports page shows it: occupancy and revenue day by day; court use by weekday and hour, with the fullest and emptiest stretches; revenue by type (courts, lessons, memberships, clinics and courses, events and socials) against the same number of days just before; paying members week by week; no-shows, late cancels and how many were rebooked, suggested teams kept and close games.
 
 Who may: staff (each sees what their staff screens show).
 
 | Flag | Takes | | What it is |
 |---|---|---|---|
-| `--location` | location: a name or an id | needed |  |
+| `--location` | location: a name or an id |  |  |
 | `--from` | date YYYY-MM-DD | needed | A club date, YYYY-MM-DD |
 | `--to` | date YYYY-MM-DD | needed | A club date, YYYY-MM-DD |
 
 ```
-openpadel reports --location Main --from 2026-11-20 --to 2026-11-20
+openpadel reports --from 2026-11-20 --to 2026-11-20
 ```
 
 ### openpadel money books

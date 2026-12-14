@@ -88,6 +88,13 @@ test("Who and Type narrow the list, and the next page starts after the last one 
   assert.ok(settings.length > 0 && settings.every((x) => x.area === "settings"));
   const members = (await req("/staff/changes?type=members", "owner")).json as any[];
   assert.ok(members.length > 0 && members.every((x) => x.area === "members"), "person.create is the members'");
+  // One club day: the day the club was set up has its setup; the day before has nothing.
+  const setUp = (await db.selectFrom("action_run").select("created_at").where("action", "=", "club.setup").executeTakeFirstOrThrow()).created_at;
+  const dayOf = (t: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(t);
+  const today = dayOf(setUp), yesterday = dayOf(new Date(setUp.getTime() - 864e5));
+  assert.ok(((await req(`/staff/changes?day=${today}&limit=200`, "owner")).json as any[]).some((x) => x.action === "club.setup"));
+  assert.equal(((await req(`/staff/changes?day=${yesterday}`, "owner")).json as any[]).length, 0);
+  assert.equal((await req("/staff/changes?day=14-12-2026", "owner")).status, 400);
   assert.equal((await req("/staff/changes?who=robots", "owner")).status, 400);
   assert.equal((await req("/staff/changes?type=nothing", "owner")).status, 400);
 

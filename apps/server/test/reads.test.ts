@@ -90,6 +90,9 @@ test("the club's monthly meter: the owner and managers read it, by kind against 
   const r = await get("/staff/usage", await signIn("robin@example.test"));
   assert.equal(r.status, 200);
   assert.deepEqual([r.json.usage.cap_cents, r.json.usage.state, r.json.usage.kinds.email.count, r.json.usage.kinds.ai_decisions.count], [5000, "ok", 1, 1]);
+  // The page's own: the days, the hourly limit it names, who pays the providers, and where the AI key came from.
+  assert.equal(r.json.usage.days.at(-1).today, true);
+  assert.deepEqual([r.json.turns_per_hour, r.json.hosted, r.json.ai_keys.anthropic], [40, false, null]);
   const desk = uuidv7(), role = await db.selectFrom("role").select("id").where("key", "=", "front_desk").executeTakeFirstOrThrow();
   await db.insertInto("person").values({ id: desk, display_name: "Lee", email: "lee@example.test", locale: "en", created_via: "desk" }).execute();
   await db.insertInto("person_role").values({ id: uuidv7(), person_id: desk, role_id: role.id, location_id: null }).execute();

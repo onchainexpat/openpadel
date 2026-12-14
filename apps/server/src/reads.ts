@@ -3,8 +3,9 @@
 import { Hono, type Context } from "hono";
 
 import { sql } from "kysely";
-import { both, dateTime, plainAmount, t, type Key, type Lang } from "@kumi/i18n";
-import { myDay, coachesPage, coachCan, coachPay, coverSuggestions, datesNeedingCover, decide, getAction, moneyBooks, lessonCoaches, lessonTimes, taxSplit, isUuid, onDate, weekdayOf, coachOwners, itsTimeNow, inLang, moveInStatus, archiveOf, comparison, takeOverCandidates, typeKey, creditBalance, competitionView, seriesOf, membershipDue, toGiveBack, assistantsOf, personEmailProblem, blockSeriesAt, coachEarnings, coachSchedule, coachItem, coachStudents, rosterOf, ATTENDANCE_HOURS, STUDENT_DAYS, coveredBy, currentPolicy, currentWaiver, householdOf, waiverStatus, endDay, levelQueue, importOptions, MOVE_DAYS, MOVE_LIMIT, REVIEW_EVERY_DAYS, SELF_ADJUST_GAMES, SELF_ADJUST_MAX, clubLine, sessionPlayers, freeCourts, gameView, KumiError, localDate, occupied, courtOpenings, courtOpeningsOn, atLocal, spanOf, PLAYTOMIC, paidFor, coveredFor, planCounts, quote, shownOdds, standings, type Db, type Owners, kidOf, monthSpent, rulesText, questionList, questionThread, searchFacts, memberPlan, planNamesOf, levelOf, levelsOf, managersOf, segmentMembers, type Filters, membersFrom, publishCheck, COACH_AREAS, staffReach, roleCatalogue, secondYesView, roleGrantsView, activeFactor, recoveryLeft, staffAlerts, currentAnswerer, factIn, textingOn, textingRegistration, textUsage, usageView, supportRoleKeys, promoOff, clubPhoneShown, moveState, broughtTotals, broughtPeople, upcomingCompared, claimQueue, claimProof, clubNewsList, moveFilesStatus, MOVE_SYSTEMS, type MoveSystem } from "@kumi/core";
+import { both, dateTime, isHosted, plainAmount, t, type Key, type Lang } from "@kumi/i18n";
+import { TURNS_PER_HOUR } from "./assistant.ts";
+import { myDay, coachesPage, coachCan, coachPay, coverSuggestions, datesNeedingCover, decide, getAction, moneyBooks, lessonCoaches, lessonTimes, taxSplit, isUuid, onDate, weekdayOf, coachOwners, itsTimeNow, inLang, moveInStatus, archiveOf, comparison, takeOverCandidates, typeKey, creditBalance, competitionView, seriesOf, membershipDue, toGiveBack, assistantsOf, personEmailProblem, blockSeriesAt, coachEarnings, coachSchedule, coachItem, coachStudents, rosterOf, ATTENDANCE_HOURS, STUDENT_DAYS, coveredBy, currentPolicy, currentWaiver, householdOf, waiverStatus, endDay, levelQueue, importOptions, MOVE_DAYS, MOVE_LIMIT, REVIEW_EVERY_DAYS, SELF_ADJUST_GAMES, SELF_ADJUST_MAX, clubLine, sessionPlayers, freeCourts, gameView, KumiError, localDate, occupied, courtOpenings, courtOpeningsOn, atLocal, spanOf, PLAYTOMIC, paidFor, coveredFor, planCounts, quote, shownOdds, standings, type Db, type Owners, kidOf, monthSpent, rulesText, questionList, questionThread, searchFacts, memberPlan, planNamesOf, levelOf, levelsOf, managersOf, segmentMembers, type Filters, membersFrom, publishCheck, COACH_AREAS, staffReach, roleCatalogue, secondYesView, roleGrantsView, activeFactor, recoveryLeft, staffAlerts, currentAnswerer, factIn, textingOn, textingRegistration, textUsage, usagePage, clubReport, serviceStatus, supportRoleKeys, promoOff, clubPhoneShown, moveState, broughtTotals, broughtPeople, upcomingCompared, claimQueue, claimProof, clubNewsList, moveFilesStatus, MOVE_SYSTEMS, type MoveSystem } from "@kumi/core";
 import { textingStatusText } from "./texting.ts";
 import { proofResponse } from "./level_proof.ts";
 import { shortContact } from "./mcp.ts";
@@ -301,75 +302,10 @@ export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Contex
       special_days: special.filter((x) => x.location_id === l.id).map((x) => ({ ...x, opens: t5(x.opens), closes: t5(x.closes) })) })) });
   });
 
-  // Occupancy and revenue by day: court hours open, what used them (bookings, programs, Playtomic) and what
-  // was blocked, and the money from the ledger (courts, lessons, programs and memberships, net of refunds;
-  // club-wide). Memberships are their own lines: starts, renewals and a family's extra people, less refunds.
-  async function report(locationId: string, from: string, to: string) {
-    if (!/^[0-9a-f-]{36}$/i.test(locationId)) throw new KumiError("error.invalid_input", { details: "location_id, from and to (YYYY-MM-DD)" }, 400);
-    const loc = await db.selectFrom("location").select(["id", "name", "time_zone"]).where("id", "=", locationId).executeTakeFirst();
-    if (!loc || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new KumiError("error.invalid_input", { details: "location_id, from and to (YYYY-MM-DD)" }, 400);
-    const courts = await db.selectFrom("court").select("id").where("location_id", "=", loc.id).where("archived_at", "is", null).where("bookable", "=", true).execute();
-    const days: string[] = [];
-    for (let d = new Date(`${from}T12:00:00Z`); d.toISOString().slice(0, 10) <= to && days.length < 92; d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
-    // The days' own bounds on the club's clock, a day wider each side, let the books be read by time (ledger_txn_at);
-    // the club date of each still decides which day it counts on.
-    // A report shows at most 92 days, so the books past the last of them aren't read.
-    const last = days.at(-1) ?? to;
-    const ymd = (d: string) => d.split("-").map(Number) as [number, number, number];
-    const [fy, fm, fd] = ymd(from), [ty, tm, td] = ymd(last);
-    const readFrom = atLocal(fy, fm, fd - 1, 0, loc.time_zone), readTo = atLocal(ty, tm, td + 2, 0, loc.time_zone);
-    const money = await db.selectFrom("ledger_entry").innerJoin("ledger_txn", "ledger_txn.id", "ledger_entry.txn_id").innerJoin("ledger_account", "ledger_account.id", "ledger_entry.account_id")
-      .select([sql<string>`to_char(ledger_txn.at AT TIME ZONE ${loc.time_zone}, 'YYYY-MM-DD')`.as("day"), "ledger_account.revenue_type", sql<string>`sum(-ledger_entry.amount_cents)`.as("cents")])
-      .where("ledger_account.kind", "=", "revenue").where("ledger_txn.at", ">=", readFrom).where("ledger_txn.at", "<", readTo)
-      .where(sql<boolean>`(ledger_txn.at AT TIME ZONE ${loc.time_zone})::date BETWEEN ${from}::date AND ${last}::date`)
-      .groupBy(["day", "ledger_account.revenue_type"]).execute();
-    // Revenue is shown before tax: the books post what was paid, tax included, so the tax on each day's receipts for
-    // courts and lessons (the only taxed things) comes off, refunds giving theirs back. The receipt's day is when it
-    // was issued, a minute or so after the payment, so a payment at midnight can count its tax on the next day.
-    const taxRows = await db.selectFrom("receipt").innerJoin("payment", "payment.id", "receipt.payment_id").innerJoin("booking_player", "booking_player.id", "payment.booking_player_id")
-      .innerJoin("booking", "booking.id", "booking_player.booking_id")
-      .select([sql<string>`to_char(receipt.paid_at AT TIME ZONE ${loc.time_zone}, 'YYYY-MM-DD')`.as("day"), sql<string>`CASE WHEN booking.kind = 'lesson' THEN 'lessons' ELSE 'courts' END`.as("revenue_type"),
-        sql<string>`sum(CASE WHEN receipt.kind = 'refund' THEN -receipt.tax_cents ELSE receipt.tax_cents END)`.as("cents")])
-      .where("booking.location_id", "=", loc.id).where("receipt.tax_cents", ">", 0)
-      .where("receipt.paid_at", ">=", readFrom).where("receipt.paid_at", "<", readTo)
-      .where(sql<boolean>`(receipt.paid_at AT TIME ZONE ${loc.time_zone})::date BETWEEN ${from}::date AND ${last}::date`).groupBy(["day", "revenue_type"]).execute();
-    // Each court's hours and what held it, read once for all the days, not once a day.
-    const openings = await courtOpeningsOn(db, loc.id, courts.map((x) => x.id), days);
-    const bounds = (day: string) => { const [y, mo, dd] = ymd(day); return [atLocal(y, mo, dd, 0, loc.time_zone).getTime(), atLocal(y, mo, dd + 1, 0, loc.time_zone).getTime()] as const; };
-    const held = days.length ? await occupied(db, courts.map((x) => x.id), new Date(bounds(days[0]!)[0]), new Date(bounds(days.at(-1)!)[1]), new Date(0)) : [];
-    const rows = [];
-    for (const day of days) {
-      // Each court counts its own hours that day (a court's own week, or the location's).
-      const hours = openings.get(day)!, open = spanOf([...hours.values()]);
-      const openMin = open ? (open.closes.getTime() - open.opens.getTime()) / 60_000 : 0;
-      // What was booked counts whatever the hours say (a match kept after its court's hours changed is still
-      // booked and paid for); the hours only shape the capacity, so occupancy counts the time inside them.
-      const all: Record<string, number> = {}, inside: Record<string, number> = {};
-      let capacity = 0;
-      for (const h of hours.values()) if (h) capacity += (h.closes.getTime() - h.opens.getTime()) / 60_000;
-      const [dayStart, dayEnd] = bounds(day);
-      // What overlapped the day, as the query for that day alone would have found it.
-      for (const it of held.filter((t) => new Date(t.start).getTime() < dayEnd && new Date(t.end).getTime() > dayStart)) {
-        const s = Math.max(new Date(it.start).getTime(), dayStart), e = Math.min(new Date(it.end).getTime(), dayEnd);
-        if (e <= s) continue;
-        all[it.kind] = (all[it.kind] ?? 0) + (e - s) / 60_000;
-        const h = hours.get(it.court_id);
-        const m = h ? (Math.min(e, h.closes.getTime()) - Math.max(s, h.opens.getTime())) / 60_000 : 0;
-        if (m > 0) inside[it.kind] = (inside[it.kind] ?? 0) + m;
-      }
-      const used = (inside.booking ?? 0) + (inside.session ?? 0) + (inside.mirror ?? 0), blocked = inside.block ?? 0;
-      const taxOf = (type: string) => Number(taxRows.find((r) => r.day === day && r.revenue_type === type)?.cents ?? 0);
-      const cents = (type: string) => Number(money.find((r) => r.day === day && r.revenue_type === type)?.cents ?? 0) - taxOf(type);
-      rows.push({ date: day, open_hours: openMin / 60, courts: courts.length, court_hours: capacity / 60, booked_hours: (all.booking ?? 0) / 60, program_hours: (all.session ?? 0) / 60,
-        playtomic_hours: (all.mirror ?? 0) / 60, blocked_hours: blocked / 60, occupancy_percent: capacity - blocked > 0 ? Math.round(used / (capacity - blocked) * 1000) / 10 : 0,
-        court_revenue_cents: cents("courts"), lesson_revenue_cents: cents("lessons"), program_revenue_cents: cents("programs"), membership_revenue_cents: cents("memberships"), tax_cents: taxOf("courts") + taxOf("lessons"),
-        // Card payments found after a restore that the staff kept as paid elsewhere (payments_after_restore.ts): other
-        // income, apart, on the day each was paid, less refunds the provider has made of them since.
-        found_revenue_cents: cents("after_restore") });
-    }
-    return { location: loc.name, from, to, rows };
-  }
-  app.get("/staff/reports", async (c) => c.json(await report(c.req.query("location_id") ?? "", c.req.query("from") ?? "", c.req.query("to") ?? "")));
+  // Reports (core's reports.ts): occupancy and revenue by day, court use by weekday and hour, revenue by type against the
+  // period before, paying members by week, and showing up and fair games, for one location or all of them.
+  const report = (c: Context<any>) => clubReport(db, { locationId: c.req.query("location_id") ?? "", from: c.req.query("from") ?? "", to: c.req.query("to") ?? "", now: opts.now?.() ?? new Date() });
+  app.get("/staff/reports", async (c) => c.json(await report(c)));
   // The books, day by day (books.ts): what an accounting system is sent, for the club's money people (and, through the
   // door, a plugin whose role reads money, like the accounting export). Amounts and kinds only: nothing names a person.
   app.get("/staff/money/books", async (c) => {
@@ -377,13 +313,32 @@ export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Contex
     return c.json(await moneyBooks(db, c.req.query("from") ?? "", c.req.query("to") ?? "", new Date()));
   });
   app.get("/staff/reports.csv", async (c) => {
-    const r = await report(c.req.query("location_id") ?? "", c.req.query("from") ?? "", c.req.query("to") ?? "");
+    const r = await report(c);
     // Revenue before tax, as on the page, and the tax collected on courts and lessons beside it (refunds giving theirs back).
     const head = ["date", "open hours", "courts", "court hours", "booked hours", "program hours", "playtomic hours", "blocked hours", "occupancy %", "court revenue", "lesson revenue", "program revenue", "membership revenue", "tax collected", "card payments recorded after a restore"];
     const lines = r.rows.map((x) => [x.date, x.open_hours, x.courts, x.court_hours, x.booked_hours, x.program_hours, x.playtomic_hours, x.blocked_hours, x.occupancy_percent,
       plainAmount(x.court_revenue_cents), plainAmount(x.lesson_revenue_cents), plainAmount(x.program_revenue_cents), plainAmount(x.membership_revenue_cents), plainAmount(x.tax_cents), plainAmount(x.found_revenue_cents)].map(csvCell).join(","));
     c.header("content-type", "text/csv; charset=utf-8"); c.header("content-disposition", `attachment; filename="${await clubFileStem(db)}-report-${r.from}-to-${r.to}.csv"`);
     return c.body([head.join(","), ...lines].join("\r\n") + "\r\n");
+  });
+  // The same report's measures, one per line, for a spreadsheet: court use by weekday and hour, revenue by type with
+  // the period before, paying members by week, and showing up and fair games. Words in English, as every download.
+  app.get("/staff/reports/summary.csv", async (c) => {
+    const r = await report(c), out: (string | number | null)[][] = [];
+    const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
+    for (const x of r.court_use.cells) out.push(["court use", `${DAYS[x.weekday]} ${hh(x.hour)}`, x.percent, "%", x.open_hours, null, null]);
+    out.push(["court use", "all", r.court_use.percent, "%", r.court_use.open_hours, null, null]);
+    for (const x of r.revenue.types) out.push(["revenue", x.type, plainAmount(x.cents), "money", null, plainAmount(x.previous_cents), x.change_percent]);
+    out.push(["revenue", "total", plainAmount(r.revenue.total_cents), "money", null, plainAmount(r.revenue.previous_total_cents), r.revenue.change_percent]);
+    for (const w of r.members.weeks) out.push(["paying members", `week ending ${w.week_ending}${w.exact ? "" : " (not exact)"}`, w.count, "people", null, null, w.change]);
+    const p = r.play;
+    out.push(["showing up", "no-shows", p.no_shows.percent, "%", p.no_shows.of, null, null], ["showing up", "late cancels", p.late_cancels.percent, "%", p.late_cancels.of, null, null],
+      ["showing up", "late cancels rebooked", p.late_cancels.rebooked_percent, "%", p.late_cancels.count, null, null], ["fair games", "suggested teams kept", p.teams_kept.percent, "%", p.teams_kept.of, null, null],
+      ["fair games", "close games", p.close_games.percent, "%", p.close_games.of, null, null], ["fair games", "close games, suggested teams", p.close_games.suggested.percent, "%", p.close_games.suggested.of, null, null],
+      ["fair games", "close games, own teams", p.close_games.own.percent, "%", p.close_games.own.of, null, null]);
+    const head = ["section", "measure", "value", "unit", "out of", "previous period", "change"];
+    c.header("content-type", "text/csv; charset=utf-8"); c.header("content-disposition", `attachment; filename="${await clubFileStem(db)}-report-summary-${r.from}-to-${r.to}.csv"`);
+    return c.body([head.join(","), ...out.map((l) => l.map((v) => csvCell(v ?? "")).join(","))].join("\r\n") + "\r\n");
   });
 
   // What a court would cost: for the desk's booking form, with the member's price when it's for a member.
@@ -1203,7 +1158,12 @@ export function readRoutes(db: Db, me: (c: Context<any>) => Me, lang: (c: Contex
   app.get("/staff/usage", async (c) => {
     const keys = await rolesOf(me(c)!.id);
     if (!keys.some((k) => k === "owner" || k === "manager")) throw new KumiError("error.staff_only", {}, 403);
-    return c.json({ usage: await usageView(db, new Date()), texts: await textUsage(db, new Date()) });
+    const now = opts.now?.() ?? new Date();
+    // Where the club's AI runs: the AI card's key (Connectors), from the server's settings file or pasted by the club.
+    // "server" (the settings file), "app" (pasted on the card) or null (not set), for each of its two keys.
+    const aiKeys = await serviceStatus(db, "ai"), src = (field: string) => aiKeys.find((f) => f.field === field)?.source ?? null;
+    return c.json({ usage: await usagePage(db, now, { turnsPerHour: TURNS_PER_HOUR }), texts: await textUsage(db, now), hosted: isHosted(), turns_per_hour: TURNS_PER_HOUR,
+      ai_keys: { anthropic: src("anthropic_api_key"), typesafe: src("typesafe_api_key") } });
   });
 
   // Someone's connected assistants, for the owner and managers: what each spent this week, to disconnect one.

@@ -12,6 +12,7 @@ import { MemoryMailer } from "../src/mailer.ts";
 
 const COLUMNS: Record<string, string[]> = {
   "/staff/reports.csv": ["date", "open hours", "courts", "court hours", "booked hours", "program hours", "playtomic hours", "blocked hours", "occupancy %", "court revenue", "lesson revenue", "program revenue", "membership revenue", "tax collected", "card payments recorded after a restore"],
+  "/staff/reports/summary.csv": ["section", "measure", "value", "unit", "out of", "previous period", "change"],
   "/staff/coach-earnings.csv": ["coach", "kind", "when", "minutes", "what", "status", "paid", "refunded", "net"],
   "/staff/coach-pay.csv": ["coach", "group_hours", "group_rate", "group_pay", "held_hours", "lessons", "lessons_paid_net", "lesson_share_percent", "lesson_share", "total", "check"],
   "/staff/club-receipts.csv": ["receipt", "kind", "date", "paid by", "for", "what (en)", "what (es)", "subtotal", "tax", "total", "method", "card"],

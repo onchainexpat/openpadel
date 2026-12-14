@@ -146,7 +146,8 @@ export async function assistantTurn(deps: TurnDeps, who: { id: string; display_n
       } catch { throw new KumiError("error.assistant_failed", {}, 502); }
       const u = m.usage;
       // Counted, never in the way: a meter that can't be written doesn't stop the answer.
-      await countUsage(db, "ai_assistant", { input_tokens: u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0), output_tokens: u.output_tokens,
+      // On the club's day by which side used it (staff or members), for Usage's AI by what used it.
+      await countUsage(db, "ai_assistant", { agent: surface, input_tokens: u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0), output_tokens: u.output_tokens,
         cents: claudeCents(priced, { input: u.input_tokens, output: u.output_tokens, cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0 }) }, now()).catch(() => {});
       if (m.stop_reason === "refusal") { stopped = "refused"; said.push(both("assistant.refused")[lang]); break; }
       added.push({ role: "assistant", content: m.content });
