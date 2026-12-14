@@ -1,10 +1,22 @@
-// Occupancy and revenue by day for a location, with the same figures as a spreadsheet file.
+// Reports: how the courts, money and members are doing, for one location or all of them, over the last 4 or 12
+// weeks or any dates (core's reports.ts says what each measure counts). Charts drawn here (charts.tsx), each with its
+// words and a Tables view of the same numbers; the days' occupancy and revenue, coach earnings, the desk's takings,
+// receipts, gift cards and payments found below them, as before.
 import { useEffect, useState } from "preact/hooks";
 import type { Key } from "@kumi/i18n";
 import { api, club, clubTime, dollars, lang, mayDo, me, ReceiptSheet, t, usePreview, type ReceiptView, serverNow } from "@kumi/ui";
 import { formatLocale } from "@kumi/i18n/format";
+import { Heatmap, HeatLegend, HBars, LineChart } from "./charts.tsx";
 
 type Row = { date: string; court_hours: number; booked_hours: number; program_hours: number; playtomic_hours: number; blocked_hours: number; occupancy_percent: number; court_revenue_cents: number; lesson_revenue_cents: number; program_revenue_cents: number; membership_revenue_cents: number; found_revenue_cents?: number; tax_cents?: number };
+type Stretch = { days: "weekdays" | "weekends"; from_hour: number; to_hour: number; percent: number } | null;
+type Part = { count: number; of: number; percent: number | null };
+type Report = { location: string | null; from: string; to: string; rows: Row[];
+  court_use: { first_hour: number; last_hour: number; percent: number | null; fullest: Stretch; emptiest: Stretch; cells: { weekday: number; hour: number; open_hours: number; used_hours: number; percent: number | null }[] };
+  revenue: { types: { type: RevType; cents: number; share_percent: number | null; previous_cents: number; change_percent: number | null }[]; total_cents: number; previous_total_cents: number; change_percent: number | null; previous: { from: string; to: string } };
+  members: { weeks: { week_ending: string; count: number; change: number | null; exact: boolean }[]; exact_from: string | null; accounts: number };
+  play: { no_shows: Part; late_cancels: Part & { rebooked: number; rebooked_percent: number | null }; teams_kept: Part; close_games: Part & { suggested: Part; own: Part } } };
+type RevType = "courts" | "lessons" | "memberships" | "clinics" | "events" | "other";
 type Receipt = { id: string; number: string; kind: "payment" | "refund"; when: string; paid_by: string; for: string | null; what: string; more: number; total_cents: number };
 type ByMethod = { cash: number; terminal: number; other: number };
 type DeskDay = { date: string; in: ByMethod; back: ByMethod; drawer: number };
@@ -12,15 +24,25 @@ type DeskLine = { time: string; kind: "in" | "back"; method: string; cents: numb
 type Earnings = { coaches: { coach_id: string; coach: string; lessons: number; lesson_minutes: number; net_cents: number; sessions: number; session_minutes: number }[] };
 /** The date on the club's calendar (not UTC's, which is already tomorrow on a US evening, nor the phone's). */
 const ymd = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: club.value?.time_zone }).format(d);
+const daysBack = (date: string, days: number) => new Date(Date.parse(`${date}T12:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+/** Monday first, as the club's week runs. */
+const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0];
 
 export function Reports() {
   const [locs, setLocs] = useState<{ id: string; name: string }[]>([]), [loc, setLoc] = useState("");
   const today = ymd(new Date(serverNow()));
-  const [from, setFrom] = useState(`${today.slice(0, 8)}01`), [to, setTo] = useState(today), [rows, setRows] = useState<Row[] | null>(null);
+  // The last 4 weeks to start with (today the last of them), the last 12, or any dates.
+  const [range, setRange] = useState<"4w" | "12w" | "custom">("4w"), [view, setView] = useState<"charts" | "tables">("charts");
+  const [from, setFrom] = useState(daysBack(today, 27)), [to, setTo] = useState(today), [rep, setRep] = useState<Report | null>(null);
+  const rows = rep?.rows ?? null;
+  const preset = (r: "4w" | "12w") => { setRange(r); setFrom(daysBack(today, r === "4w" ? 27 : 83)); setTo(today); };
   // A coach on their own gets no club money (the server says "staff only"): their page is their lessons and sessions.
   const [money, setMoney] = useState<boolean | null>(null);
-  useEffect(() => { api<{ id: string; name: string }[]>("/staff/locations").then((l) => { setLocs(l); setLoc(l[0]?.id ?? ""); }); }, []);
-  useEffect(() => { if (loc && from && to) api<{ rows: Row[] }>(`/staff/reports?location_id=${loc}&from=${from}&to=${to}`).then((r) => { setRows(r.rows); setMoney(true); }).catch(() => { setRows(null); setMoney(false); }); }, [loc, from, to]);
+  useEffect(() => { api<{ id: string; name: string }[]>("/staff/locations").then((l) => { setLocs(l); setLoc(l.length > 1 ? "all" : l[0]?.id ?? "all"); }); }, []);
+  useEffect(() => { if (loc && from && to && to >= from) api<Report>(`/staff/reports?location_id=${loc}&from=${from}&to=${to}`).then((r) => { setRep(r); setMoney(true); }).catch(() => { setRep(null); setMoney(false); }); }, [loc, from, to, lang.value]);
+  // "Ask for a report" opens the assistant with the words, when the club has it on.
+  const [askOn, setAskOn] = useState(false), [askText, setAskText] = useState("");
+  useEffect(() => { api<{ on: boolean; turned_off: boolean }>("/assistant?app=staff").then((x) => setAskOn(x.on && !x.turned_off)).catch(() => setAskOn(false)); }, []);
   // Coaches' lessons and sessions, for payroll (for owners, managers and the accountant; a coach sees their own).
   const [earn, setEarn] = useState<Earnings | null>(null);
   const seesEarnings = (me.value?.roles ?? []).some((r) => ["owner", "manager", "accountant", "coach"].includes(r.key));
@@ -58,23 +80,43 @@ export function Reports() {
   const usable = sum("court_hours") - sum("blocked_hours"), used = sum("booked_hours") + sum("program_hours") + sum("playtomic_hours");
   const hrs = (n: number) => (Math.round(n * 10) / 10).toLocaleString(formatLocale(lang.value));
   const day = (d: string) => new Intl.DateTimeFormat(formatLocale(lang.value), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+  const dayLong = (d: string) => new Intl.DateTimeFormat(formatLocale(lang.value), { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+  const q = `location_id=${loc}&from=${from}&to=${to}`, many = locs.length > 1;
   return (
-    <main class="wide">
-      <h1>{t(money === false ? "ui.my_work_title" : "ui.reports_title")}</h1>
-      <section class="card card-form">
-        {locs.length > 1 && <label>{t("ui.location")}<select value={loc} onChange={(e) => setLoc(e.currentTarget.value)}>{locs.map((l) => <option value={l.id}>{l.name}</option>)}</select></label>}
-        <div class="court-row"><label>{t("ui.from")}<input type="date" value={from} onInput={(e) => setFrom(e.currentTarget.value)} /></label>
-          <label>{t("ui.to")}<input type="date" value={to} onInput={(e) => setTo(e.currentTarget.value)} /></label></div>
-        {rows && <p><strong>{t("ui.occupancy_total", { percent: usable > 0 ? Math.round(used / usable * 100) : 0 })}</strong> · {t("ui.revenue_total", { courts: dollars(sum("court_revenue_cents"), lang.value), lessons: dollars(sum("lesson_revenue_cents"), lang.value), programs: dollars(sum("program_revenue_cents"), lang.value), memberships: dollars(sum("membership_revenue_cents"), lang.value) })}</p>}
-        {rows && sum("tax_cents") > 0 && <p class="meta">{t("ui.revenue_before_tax", { tax: dollars(sum("tax_cents"), lang.value) })}</p>}
-        {rows && sum("found_revenue_cents") !== 0 && <p class="meta">{t("ui.revenue_after_restore", { amount: dollars(sum("found_revenue_cents"), lang.value) })}</p>}
-        {rows && <p><a href={`/staff/reports.csv?location_id=${loc}&from=${from}&to=${to}`} download>{t("ui.download_csv")}</a></p>}
-      </section>
-      {rows && <section class="card"><div class="table-scroll"><table class="stack">
+    <main class="wide reports">
+      <div class="page-head"><h1>{t(money === false ? "ui.my_work_title" : "ui.reports_title")}</h1>
+        {money !== false && rep && <a class="button" href={`/staff/reports/summary.csv?${q}`} download>{t("ui.reports_download")}</a>}</div>
+      {money !== false && <>
+        <p class="meta">{t("ui.reports_lead")}</p>
+        {askOn && <form class="ask-today" onSubmit={(e) => { e.preventDefault(); dispatchEvent(new CustomEvent("kumi:ask", { detail: askText.trim() })); setAskText(""); }}>
+          <label class="visually-hidden" for="ask-report">{t("ui.reports_ask")}</label>
+          <input id="ask-report" value={askText} maxLength={2000} placeholder={t("ui.reports_ask")} onInput={(e) => setAskText(e.currentTarget.value)} />
+          <button type="submit">{t("ui.ask_today_button")}</button></form>}
+        <div class="report-bar">
+          <div class="seg-toggle" role="group" aria-label={t("ui.reports_range")}>
+            {(["4w", "12w", "custom"] as const).map((r) => <button type="button" aria-pressed={range === r} onClick={() => r === "custom" ? setRange("custom") : preset(r)}>{t(`ui.reports_range_${r}`)}</button>)}</div>
+          {many && <label class="report-loc"><span class="visually-hidden">{t("ui.location")}</span><select value={loc} onChange={(e) => setLoc(e.currentTarget.value)}>
+            <option value="all">{t("ui.all_locations")}</option>{locs.map((l) => <option value={l.id}>{l.name}</option>)}</select></label>}
+          <div class="seg-toggle" role="group" aria-label={t("ui.reports_view")}>
+            {(["charts", "tables"] as const).map((v) => <button type="button" aria-pressed={view === v} onClick={() => setView(v)}>{t(`ui.reports_view_${v}`)}</button>)}</div>
+        </div>
+        {range === "custom" ? <div class="court-row"><label>{t("ui.from")}<input type="date" value={from} max={to} onInput={(e) => setFrom(e.currentTarget.value)} /></label>
+          <label>{t("ui.to")}<input type="date" value={to} min={from} onInput={(e) => setTo(e.currentTarget.value)} /></label></div>
+          : <p class="meta">{t("ui.reports_dates", { from: dayLong(from), to: dayLong(to) })}</p>}
+      </>}
+      {rep && <ReportBody r={rep} view={view} many={many} />}
+      {rows && <section class="card">
+        <h2>{t("ui.reports_days")}</h2>
+        <p><strong>{t("ui.occupancy_total", { percent: usable > 0 ? Math.round(used / usable * 100) : 0 })}</strong> · {t("ui.revenue_total", { courts: dollars(sum("court_revenue_cents"), lang.value), lessons: dollars(sum("lesson_revenue_cents"), lang.value), programs: dollars(sum("program_revenue_cents"), lang.value), memberships: dollars(sum("membership_revenue_cents"), lang.value) })}</p>
+        {sum("tax_cents") > 0 && <p class="meta">{t("ui.revenue_before_tax", { tax: dollars(sum("tax_cents"), lang.value) })}</p>}
+        {sum("found_revenue_cents") !== 0 && <p class="meta">{t("ui.revenue_after_restore", { amount: dollars(sum("found_revenue_cents"), lang.value) })}</p>}
+        <details open={view === "tables"}><summary>{t("ui.reports_days_show")}</summary><div class="table-scroll"><table class="stack">
         <thead><tr><th>{t("ui.day")}</th><th>{t("ui.occupancy")}</th><th>{t("ui.court_hours_used")}</th><th>{t("ui.court_revenue")}</th><th>{t("ui.lesson_revenue")}</th><th>{t("ui.program_revenue")}</th><th>{t("ui.membership_revenue")}</th></tr></thead>
         <tbody>{rows.map((r) => <tr><td data-label={t("ui.day")}>{day(r.date)}</td><td data-label={t("ui.occupancy")}>{r.court_hours ? `${r.occupancy_percent}%` : t("ui.closed")}</td><td data-label={t("ui.court_hours_used")}>{hrs(r.booked_hours + r.program_hours + r.playtomic_hours)} / {hrs(r.court_hours - r.blocked_hours)}</td>
           <td data-label={t("ui.court_revenue")}>{dollars(r.court_revenue_cents, lang.value)}</td><td data-label={t("ui.lesson_revenue")}>{dollars(r.lesson_revenue_cents, lang.value)}</td><td data-label={t("ui.program_revenue")}>{dollars(r.program_revenue_cents, lang.value)}</td><td data-label={t("ui.membership_revenue")}>{dollars(r.membership_revenue_cents, lang.value)}</td></tr>)}</tbody>
-      </table></div></section>}
+      </table></div></details>
+        <p><a href={`/staff/reports.csv?${q}`} download>{t("ui.download_csv")}</a></p>
+      </section>}
       {earn && <section class="card">
         <h2>{t("ui.coach_earnings")}</h2>
         <p class="meta">{t("ui.coach_earnings_help")}</p>
@@ -153,4 +195,95 @@ export function Reports() {
       {giftSheet}
     </main>
   );
+}
+
+/** The new measures: court use, revenue by type, paying members, showing up and fair games, as charts or tables. */
+function ReportBody({ r, view, many }: { r: Report; view: "charts" | "tables"; many: boolean }) {
+  const loc = formatLocale(lang.value), usd = (c: number) => dollars(c, lang.value), n = (x: number) => x.toLocaleString(loc);
+  const hour = (h: number) => new Intl.DateTimeFormat(loc, { hour: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(2026, 0, 1, h)));
+  const wday = (wd: number) => new Intl.DateTimeFormat(loc, { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2026, 0, 5 + wd)));
+  const date = (d: string) => new Intl.DateTimeFormat(loc, { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+  const signed = (x: number) => (x > 0 ? `+${n(x)}` : n(x));
+  const pc = (x: number | null) => x === null ? t("ui.reports_none") : `${x.toLocaleString(loc)}%`;
+  const charts = view === "charts";
+
+  // ---- Court use ----
+  const u = r.court_use, hours: number[] = [];
+  for (let h = u.first_hour; h <= u.last_hour; h++) hours.push(h);
+  const cell = (wd: number, h: number) => u.cells.find((c) => c.weekday === wd && c.hour === h);
+  const stretch = (s: Stretch, key: "ui.reports_use_fullest" | "ui.reports_use_emptiest") => s ? t(key, { days: t(`ui.reports_${s.days}`), from: hour(s.from_hour), to: hour(s.to_hour % 24), percent: s.percent }) : "";
+  const useSummary = u.percent === null ? t("ui.reports_use_none") : [t("ui.reports_use_summary", { percent: u.percent }), stretch(u.fullest, "ui.reports_use_fullest"), stretch(u.emptiest, "ui.reports_use_emptiest")].filter(Boolean).join(" ");
+  const cellTitle = (wd: number, h: number) => { const c = cell(wd, h); return c?.percent == null ? `${wday(wd)} ${hour(h)}: ${t("ui.closed")}` : t("ui.reports_use_cell", { day: wday(wd), hour: hour(h), percent: c.percent }); };
+
+  // ---- Revenue ----
+  const rv = r.revenue, days = Math.round((Date.parse(`${r.to}T12:00:00Z`) - Date.parse(`${r.from}T12:00:00Z`)) / 86_400_000) + 1;
+  const ch = rv.change_percent;
+  const revSummary = ch === null ? t("ui.reports_rev_none_before", { total: usd(rv.total_cents) })
+    : t(ch > 0 ? "count.reports_rev_up" : ch < 0 ? "count.reports_rev_down" : "count.reports_rev_same", { count: days, total: usd(rv.total_cents), percent: Math.abs(ch).toLocaleString(loc) });
+  const typeName = (x: RevType) => t(`ui.reports_type_${x}`);
+  const change = (x: number | null) => x === null ? t("ui.reports_new") : `${x > 0 ? "+" : ""}${x.toLocaleString(loc)}%`;
+
+  // ---- Paying members ----
+  const w = r.members.weeks, first = w[0], last = w.at(-1);
+  const memSummary = first && last ? `${t("count.reports_members_summary", { count: w.length, now: n(last.count), gain: signed(last.count - first.count) })} ${t("count.reports_accounts", { count: r.members.accounts })}` : "";
+
+  // ---- Showing up, and fair games ----
+  const p = r.play;
+  const tiles = [
+    { label: t("ui.reports_no_shows"), value: pc(p.no_shows.percent), sub: t("count.reports_of_bookings", { count: p.no_shows.of, n: n(p.no_shows.count) }) },
+    { label: t("ui.reports_late_cancels"), value: pc(p.late_cancels.percent), sub: p.late_cancels.count ? t("count.reports_late_sub", { count: p.late_cancels.count, rebooked: p.late_cancels.rebooked_percent ?? 0 }) : t("count.reports_of_bookings", { count: p.late_cancels.of, n: "0" }) },
+    { label: t("ui.reports_teams_kept"), value: pc(p.teams_kept.percent), sub: t("count.reports_of_matches", { count: p.teams_kept.of, n: n(p.teams_kept.count) }) },
+    { label: t("ui.reports_close_games"), value: pc(p.close_games.percent), sub: p.close_games.suggested.of && p.close_games.own.of
+      ? t("ui.reports_close_sub", { suggested: p.close_games.suggested.percent ?? 0, own: p.close_games.own.percent ?? 0 }) : t("count.reports_of_games", { count: p.close_games.of, n: n(p.close_games.count) }) },
+  ];
+
+  return <>
+    <section class="card">
+      <h2>{t("ui.reports_use_title")}</h2>
+      <p>{useSummary}</p>
+      {charts ? <>{u.percent !== null && <><Heatmap label={`${t("ui.reports_use_title")}. ${useSummary}`} hours={hours.map((h, i) => i % 3 === 0 ? hour(h) : "")}
+          rows={WEEKDAYS.map((_, wd) => ({ label: wday(wd), cells: hours.map((h) => ({ value: cell(wd, h)?.percent ?? null, title: cellTitle(wd, h) })) }))} />
+        <HeatLegend steps={[0, 1, 2, 3, 4].map((i) => t(`ui.reports_heat_${i}` as Key))} closed={t("ui.closed")} /></>}</>
+        : <div class="table-scroll"><table class="compact">
+          <thead><tr><th>{t("ui.day")}</th>{hours.map((h) => <th>{hour(h)}</th>)}</tr></thead>
+          <tbody>{WEEKDAYS.map((_, wd) => <tr><th>{wday(wd)}</th>{hours.map((h) => { const c = cell(wd, h); return <td>{c?.percent == null ? "" : `${c.percent}%`}</td>; })}</tr>)}</tbody>
+        </table></div>}
+      <p class="meta">{t("ui.reports_use_help")}</p>
+    </section>
+    <section class="card">
+      <h2>{t("ui.reports_rev_title")}</h2>
+      <p>{revSummary}</p>
+      {charts ? <HBars label={`${t("ui.reports_rev_title")}. ${revSummary}`} items={rv.types.map((x) => ({ label: typeName(x.type), value: x.cents, shown: `${usd(x.cents)} · ${pc(x.share_percent)}`,
+          title: t("ui.reports_rev_bar", { type: typeName(x.type), amount: usd(x.cents), change: change(x.change_percent) }) }))} />
+        : <div class="table-scroll"><table class="stack">
+          <thead><tr><th>{t("ui.reports_col_type")}</th><th>{t("ui.reports_col_revenue")}</th><th>{t("ui.reports_col_share")}</th><th>{t("ui.reports_col_before")}</th><th>{t("ui.reports_col_change")}</th></tr></thead>
+          <tbody>{rv.types.map((x) => <tr><td data-label={t("ui.reports_col_type")}>{typeName(x.type)}</td><td data-label={t("ui.reports_col_revenue")}>{usd(x.cents)}</td><td data-label={t("ui.reports_col_share")}>{pc(x.share_percent)}</td>
+            <td data-label={t("ui.reports_col_before")}>{usd(x.previous_cents)}</td><td data-label={t("ui.reports_col_change")}>{change(x.change_percent)}</td></tr>)}</tbody>
+          <tfoot><tr><th>{t("ui.col_total")}</th><th data-label={t("ui.reports_col_revenue")}>{usd(rv.total_cents)}</th><th /><th data-label={t("ui.reports_col_before")}>{usd(rv.previous_total_cents)}</th><th data-label={t("ui.reports_col_change")}>{change(rv.change_percent)}</th></tr></tfoot>
+        </table></div>}
+      <p class="meta">{t("ui.reports_rev_basis", { from: date(rv.previous.from), to: date(rv.previous.to) })}{many && r.location ? ` ${t("ui.reports_rev_club_wide")}` : ""}</p>
+      <details><summary>{t("ui.reports_rev_includes")}</summary><ul class="plain">{rv.types.map((x) => <li><strong>{typeName(x.type)}</strong>: {t(`ui.reports_type_${x.type}_help`)}</li>)}</ul></details>
+    </section>
+    <section class="card">
+      <h2>{t("ui.reports_members_title")}</h2>
+      <p>{memSummary}</p>
+      {charts ? w.length > 1 && <LineChart label={`${t("ui.reports_members_title")}. ${memSummary}`} values={w.map((x) => x.count)} labels={w.map((x) => date(x.week_ending))}
+          titles={w.map((x) => t("ui.reports_members_point", { week: date(x.week_ending), count: n(x.count) }))} />
+        : <div class="table-scroll"><table class="stack">
+          <thead><tr><th>{t("ui.reports_col_week")}</th><th>{t("ui.reports_col_members")}</th><th>{t("ui.reports_col_change")}</th></tr></thead>
+          <tbody>{[...w].reverse().map((x) => <tr><td data-label={t("ui.reports_col_week")}>{date(x.week_ending)}{x.exact ? "" : " *"}</td><td data-label={t("ui.reports_col_members")}>{n(x.count)}</td>
+            <td data-label={t("ui.reports_col_change")}>{x.change === null ? "" : signed(x.change)}</td></tr>)}</tbody>
+        </table></div>}
+      <p class="meta">{t("ui.reports_members_help")}{r.members.exact_from && w.some((x) => !x.exact) ? ` ${t("ui.reports_members_exact", { date: date(r.members.exact_from) })}` : ""}</p>
+    </section>
+    <section class="card">
+      <div class="page-head"><h2>{t("ui.reports_play_title")}</h2><a href="/levels">{t("ui.reports_levels")}</a></div>
+      {charts ? <ul class="plain report-tiles">{tiles.map((x) => <li><span class="meta">{x.label}</span><strong>{x.value}</strong><span class="meta">{x.sub}</span></li>)}</ul>
+        : <div class="table-scroll"><table class="stack">
+          <thead><tr><th>{t("ui.reports_col_measure")}</th><th>{t("ui.reports_col_value")}</th><th>{t("ui.reports_col_out_of")}</th></tr></thead>
+          <tbody>{tiles.map((x) => <tr><td data-label={t("ui.reports_col_measure")}>{x.label}</td><td data-label={t("ui.reports_col_value")}>{x.value}</td><td data-label={t("ui.reports_col_out_of")}>{x.sub}</td></tr>)}</tbody>
+        </table></div>}
+      <p class="meta">{t("ui.reports_play_note")}</p>
+    </section>
+  </>;
 }

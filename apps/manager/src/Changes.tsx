@@ -3,7 +3,9 @@
 // came in (the app, an assistant on /mcp, setup, a job); "Details" opens it beside the list: the plan as it was shown,
 // what it charged, exactly what it changed, its reference, and Undo, or why it can't be undone. Undo previews first.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useLocation } from "preact-iso";
 import type { Key } from "@kumi/i18n";
+import { formatLocale } from "@kumi/i18n/format";
 import { Skeleton, api, ApiError, dollars, lang, loadMe, needsStep, t, clubTime, useBackCloses, useStepUp, EmptyState } from "@kumi/ui";
 import { SidePanel } from "./Courts.tsx";
 import { viaWords } from "./made_via.ts";
@@ -26,13 +28,15 @@ const byline = (r: Change) => { const v = viaWords(r.via); return v ? `${r.by} Â
 export function Changes() {
   const [rows, setRows] = useState<Change[] | null>(null), [more, setMore] = useState(false), [error, setError] = useState<string | null>(null);
   const [who, setWho] = useState(""), [type, setType] = useState(""), [cards, setCards] = useState(false);
+  // One club day's changes, from Usage's picked day (?day=YYYY-MM-DD): shown as a chip that clears it.
+  const { query: url, route } = useLocation(), day = /^\d{4}-\d{2}-\d{2}$/.test(url.day ?? "") ? url.day! : "";
   const [open, setOpen] = useState<Open | null>(null), [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [note, setNote] = useState<string | null>(null);
   const [picked, setPicked] = useState<Detail | null>(null);
   useBackCloses(Boolean(open), () => setOpen(null));
   useBackCloses(Boolean(picked) && !open, () => setPicked(null));
   // Only the latest answer is shown: a quick change of filter doesn't let an older one land after it.
   const asked = useRef(0);
-  const query = (before?: string) => `/staff/changes?${new URLSearchParams({ limit: String(PAGE), ...(who ? { who } : {}), ...(type ? { type } : {}), ...(cards ? { plugin_cards: "1" } : {}), ...(before ? { before } : {}) })}`;
+  const query = (before?: string) => `/staff/changes?${new URLSearchParams({ limit: String(PAGE), ...(who ? { who } : {}), ...(type ? { type } : {}), ...(cards ? { plugin_cards: "1" } : {}), ...(day ? { day } : {}), ...(before ? { before } : {}) })}`;
   const load = () => {
     const n = ++asked.current;
     return api<Change[]>(query()).then((r) => { if (n === asked.current) { setRows(r); setMore(r.length === PAGE); } }).catch((e: ApiError) => setError(e.message));
@@ -43,7 +47,7 @@ export function Changes() {
     const n = ++asked.current;
     api<Change[]>(query(last.id)).then((r) => { if (n === asked.current) { setRows((x) => [...(x ?? []), ...r]); setMore(r.length === PAGE); } }).catch((e: ApiError) => setError(e.message));
   };
-  useEffect(() => { void load(); }, [lang.value, who, type, cards]);
+  useEffect(() => { void load(); }, [lang.value, who, type, cards, day]);
   const details = (id: string) => { setError(null); api<Detail>(`/staff/changes/${id}`).then(setPicked).catch((e: ApiError) => setError(e.message)); };
 
   const previewUndo = async (id: string) => {
@@ -108,6 +112,8 @@ export function Changes() {
   return (
     <main>
       <h1>{t("ui.nav_changes")}</h1>
+      {day && <p class="chips"><button type="button" class="count-chip" aria-pressed="true" onClick={() => route("/changes")}>
+        {t("ui.changes_only_day", { day: new Intl.DateTimeFormat(formatLocale(lang.value), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`)) })} Ã—</button></p>}
       {error && <p class="error" role="alert">{error}</p>}
       {note && <p class="note" role="status">{note}</p>}
       {/* Docked at the bottom of the screen, as every preview is: the button that opened it may be far down the list. */}

@@ -49,8 +49,8 @@ test("the icons' shapes are a file of their own, loaded as an app starts, never 
 test("every icon the apps name is in the set, and the apps draw no icons of their own", () => {
   for (const { f, src } of sources) {
     for (const m of src.matchAll(/<Icon name="([a-z0-9-]+)"/g)) assert.ok(names.has(m[1]!), `${f}: ${m[1]} isn't in icon_paths.ts`);
-    // The level picture on My level is a drawing, not an icon; Icon.tsx is the one place an icon's <svg> is written.
-    if (!/MyLevel\.tsx$|Icon\.tsx$/.test(f)) assert.doesNotMatch(src, /<svg/, `${f} draws its own icon`);
+    // The level picture on My level and the staff charts (charts.tsx) are drawings, not icons; Icon.tsx is the one place an icon's <svg> is written.
+    if (!/MyLevel\.tsx$|Icon\.tsx$|manager\/src\/charts\.tsx$/.test(f)) assert.doesNotMatch(src, /<svg/, `${f} draws its own icon`);
   }
 });
 
