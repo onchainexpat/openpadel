@@ -754,19 +754,19 @@ select.changed, input.changed { border: 2px solid var(--ink); background: color-
 .report-loc select { margin: 0; min-height: 44px; width: auto; }
 .chart { display: block; width: 100%; height: auto; margin: 8px 0; overflow: visible; } .chart-heat { max-width: 760px; } .chart-line { max-width: 560px; }
 .chart-axis { font-size: 10px; fill: var(--muted); } .chart-grid { stroke: var(--line); stroke-width: 1; }
-.chart-heat-0 { fill: color-mix(in srgb, var(--brand) 10%, var(--card)); background: color-mix(in srgb, var(--brand) 10%, var(--card)); }
-.chart-heat-1 { fill: color-mix(in srgb, var(--brand) 28%, var(--card)); background: color-mix(in srgb, var(--brand) 28%, var(--card)); }
-.chart-heat-2 { fill: color-mix(in srgb, var(--brand) 48%, var(--card)); background: color-mix(in srgb, var(--brand) 48%, var(--card)); }
-.chart-heat-3 { fill: color-mix(in srgb, var(--brand) 72%, var(--card)); background: color-mix(in srgb, var(--brand) 72%, var(--card)); }
-.chart-heat-4 { fill: var(--brand); background: var(--brand); }
+.chart-heat-0 { fill: color-mix(in srgb, var(--chart) 10%, var(--card)); background: color-mix(in srgb, var(--chart) 10%, var(--card)); }
+.chart-heat-1 { fill: color-mix(in srgb, var(--chart) 28%, var(--card)); background: color-mix(in srgb, var(--chart) 28%, var(--card)); }
+.chart-heat-2 { fill: color-mix(in srgb, var(--chart) 48%, var(--card)); background: color-mix(in srgb, var(--chart) 48%, var(--card)); }
+.chart-heat-3 { fill: color-mix(in srgb, var(--chart) 72%, var(--card)); background: color-mix(in srgb, var(--chart) 72%, var(--card)); }
+.chart-heat-4 { fill: var(--chart); background: var(--chart); }
 .chart-closed { fill: var(--line); background: var(--line); opacity: .5; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 8px; padding: 0; list-style: none; font-size: 13px; color: var(--muted); } .chart-legend li { display: flex; align-items: center; gap: 6px; }
 .chart-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; }
-.chart-bar { fill: var(--brand); background: var(--brand); } .chart-picked { fill: var(--brand-ink); stroke: var(--ink); stroke-width: 1.5; } .chart-bar[role="button"] { cursor: pointer; }
+.chart-bar { fill: var(--chart); background: var(--chart); } .chart-picked { fill: var(--brand-ink); stroke: var(--ink); stroke-width: 1.5; } .chart-bar[role="button"] { cursor: pointer; }
 .chart-bar[role="button"]:focus-visible { outline: none; stroke: var(--ink); stroke-width: 2; } .chart-over { fill: var(--error); }
-.chart-future { fill: url(#chart-hatch); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--brand) 40%, var(--card)) 0 3px, color-mix(in srgb, var(--brand) 12%, var(--card)) 3px 7px); }
-.chart-meter .chart-future { fill: color-mix(in srgb, var(--brand) 25%, var(--card)); }
-.chart-hatch-bg { fill: color-mix(in srgb, var(--brand) 12%, var(--card)); } .chart-hatch-line { stroke: color-mix(in srgb, var(--brand) 45%, var(--card)); stroke-width: 3; }
+.chart-future { fill: url(#chart-hatch); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--chart) 40%, var(--card)) 0 3px, color-mix(in srgb, var(--chart) 12%, var(--card)) 3px 7px); }
+.chart-meter .chart-future { fill: color-mix(in srgb, var(--chart) 25%, var(--card)); }
+.chart-hatch-bg { fill: color-mix(in srgb, var(--chart) 12%, var(--card)); } .chart-hatch-line { stroke: color-mix(in srgb, var(--chart) 45%, var(--card)); stroke-width: 3; }
 .chart-pace { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 5 4; } .chart-pace-key { height: 0; border-top: 2px dashed var(--ink); border-radius: 0; }
 .chart-stroke { fill: none; stroke: var(--brand-ink); stroke-width: 2.5; } .chart-dot { fill: var(--card); stroke: var(--brand-ink); stroke-width: 2; }
 .chart-hbars { display: grid; gap: 6px; margin: 8px 0; } .chart-hbar { display: grid; grid-template-columns: minmax(110px, 11rem) 1fr auto; gap: 10px; align-items: center; font-size: 14px; }
@@ -784,3 +784,10 @@ table.compact th, table.compact td { padding: 4px 6px; font-size: 13px; text-ali
 .usage-choices { display: grid; gap: 8px; margin: 4px 0 8px; } .usage-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
 .usage-choice.on { border: 2px solid var(--brand-ink); background: color-mix(in srgb, var(--brand) 6%, var(--card)); } .usage-choice input { width: auto; margin: 3px 0 0; }
 .usage-choice > span { display: flex; flex-direction: column; } .usage-cap .chip[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+.usage-ai td:first-child { white-space: normal; min-width: 180px; } .usage-ai td:not(:first-child), .usage-ai th:not(:first-child) { text-align: right; }
+.usage-choice .meta { font-weight: 400; }
+@media (min-width: 700px) { .report-bar .seg-toggle button { white-space: nowrap; } }
+ul.report-tiles > li { padding: 12px; }
+
+/* The charts' colour: the brand on light, its lighter ink on dark, so the steps read on both. */
+:root { --chart: var(--brand); } @media (prefers-color-scheme: dark) { :root { --chart: var(--brand-ink); } }

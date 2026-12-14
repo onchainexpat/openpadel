@@ -101,7 +101,8 @@ export async function usagePage(db: Db, now: Date, opts: { turnsPerHour?: number
     row("drafts", { count: v.kinds.ai_drafts.count, cents: exactOf("ai_drafts") }, lastOf("ai_drafts")),
     row("assistant_staff", staff, lastSplit ? lStaff : null),
     row("assistant_member", member, lastSplit ? lMember : null),
-    ...(earlier.count > 0 || earlier.cents >= 0.01 ? [row("assistant_earlier", { count: earlier.count, cents: Math.max(0, exactOf("ai_assistant") - staff.cents - member.cents) }, null)] : []),
+    // The month's own cents (not usageView's, rounded to whole cents) less the days', so rounding never makes a row.
+    ...(earlier.count > 0 || exactOf("ai_assistant") - staff.cents - member.cents >= 0.5 ? [row("assistant_earlier", { count: earlier.count, cents: Math.max(0, exactOf("ai_assistant") - staff.cents - member.cents) }, null)] : []),
   ];
 
   // ---- Members' questions answered from the facts ----

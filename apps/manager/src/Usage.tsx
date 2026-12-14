@@ -115,7 +115,7 @@ export function Usage() {
           <section class="card">
             <h2>{t("ui.usage_ai_title")}</h2>
             <p class="meta">{t("ui.usage_ai_help")}</p>
-            <div class="table-scroll"><table class="stack">
+            <div class="table-scroll"><table class="stack usage-ai">
               <thead><tr><th>{t("ui.usage_col_agent")}</th><th>{t("ui.usage_col_month")}</th><th>{t("ui.usage_col_cost")}</th><th>{t("ui.usage_col_each")}</th><th>{t("ui.usage_col_vs", { month: monthOnly(u.last_month) })}</th></tr></thead>
               <tbody>{u.ai.map((a) => <tr><td data-label={t("ui.usage_col_agent")}><strong>{t(`ui.usage_agent_${a.agent}`)}</strong><br /><span class="meta">{t(`ui.usage_agent_${a.agent}_help`)}</span></td>
                 <td data-label={t("ui.usage_col_month")}>{t(a.agent === "drafts" ? "ui.usage_ai_drafts_count" : a.agent === "decisions" ? "ui.usage_ai_decisions_count" : "ui.usage_ai_assistant_count", { count: a.count })}</td>
