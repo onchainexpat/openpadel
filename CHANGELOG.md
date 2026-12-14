@@ -7,6 +7,34 @@ server starts.
 
 openPadel was called Kumi until 7 November 2026; the releases from before then keep the name they had.
 
+## Unreleased
+
+### When updating
+Nothing to do. Each day's usage is recorded from the update on: the days before it show as "not recorded", and the
+month's totals and the cap work as before. A club that never chose when to hear about the cap keeps hearing at 80%.
+
+### Added
+- **Reports, redone.** Last 4 weeks, last 12 weeks or your own dates, all locations or one, as charts or as tables,
+  with a download of every number below (CSV) and Ask for a report when the assistant is on.
+- **Court use by weekday and hour:** each hour's share of the court time that was open (blocks taken off, closed hours
+  left out), with the overall share and the fullest and emptiest stretches.
+- **Revenue by type:** courts, lessons, memberships, clinics and courses, events and socials, each with its share and
+  the change against the same number of days just before. Before tax, from the books, for the whole club.
+- **Paying members each week:** people with a paid membership that's on at the end of each week (a family once,
+  paused and given ones not counted), exact from when the club's memberships were brought in.
+- **Showing up and fair games:** no-shows, late cancels and how many of those courts were booked again, how often
+  players kept the teams the app suggested, and how many games were close (every set within 2 games).
+- **Usage, redone.** This month against the cap with the alert marker and a projection (the last 7 days' pace to the
+  month's end), each day as a bar with the pace line (pick a day to see what it was spent on, and its changes), AI by
+  what used it (questions, drafts, Ask for staff and for members), how many members' questions the club's facts
+  answered, and at most two notes worth a look from the month's own data.
+- **When to hear about the cap:** at 50%, 80% or 90%, set with the cap (owner only, as before), and who set it last.
+- **Changes for one day,** opened from a day on Usage.
+
+### Changed
+- The Reports and Usage pages use the full width.
+- The `reports` tool and command take no location for all of them.
+
 ## 0.13.0 (2026-12-11)
 
 ### When updating
